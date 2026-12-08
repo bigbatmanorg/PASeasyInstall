@@ -74,7 +74,7 @@ foreach ($type in @('Vault', 'DR', 'PVWA', 'CPM', 'PSM', 'PSMP', 'HTML5GW', 'PTA
 
 $window = [Windows.Markup.XamlReader]::Parse([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Window.xaml')))
 $ui = @{}
-foreach ($name in @('Shell', 'Main', 'NavHome', 'BrandIcon', 'Steps', 'OptAdvanced', 'SimBadge', 'Notice', 'NoticeIcon', 'NoticeText',
+foreach ($name in @('Shell', 'Main', 'TopBar', 'NavHome', 'BrandIcon', 'BrandText', 'Steps', 'OptAdvanced', 'SimBadge', 'SimText', 'Notice', 'NoticeIcon', 'NoticeText',
         'Bar', 'BtnBack', 'BtnNext', 'NextBusy', 'NextText', 'NextArrow', 'BarText', 'Page', 'PageHost',
         'Overlay', 'DialogTitle', 'DialogText', 'DialogFields', 'DialogHint', 'DialogNo', 'DialogYes')) {
     $ui[$name] = $window.FindName($name)
@@ -176,6 +176,7 @@ function Show-PASUIScreen {
     } else {
         $ui.OptAdvanced.Visibility = 'Collapsed'
     }
+    $null = Update-PASUITopBarFit
     if ($changed) {
         $ui.Page.ScrollToHome()
     }
@@ -1593,6 +1594,13 @@ $advancedChanged = {
 }
 $ui.OptAdvanced.Add_Checked($advancedChanged)
 $ui.OptAdvanced.Add_Unchecked($advancedChanged)
+# A narrower or wider window: the top bar shortens or lengthens its parts to fit.
+$ui.TopBar.Add_SizeChanged({
+        param($sender, $eventArgs)
+        if ($eventArgs.WidthChanged) {
+            $null = Update-PASUITopBarFit
+        }
+    })
 
 # While a running installation is on screen, it is read again every two seconds.
 $PollTimer = New-Object Windows.Threading.DispatcherTimer

@@ -537,25 +537,27 @@
     <DockPanel x:Name="Main">
       <!-- ============ top bar: brand, steps, simulation badge, Advanced ============ -->
       <Border DockPanel.Dock="Top" Background="{StaticResource Bar}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="14,0" Height="52">
-        <DockPanel LastChildFill="False" VerticalAlignment="Center">
+        <!-- The badge and the switch are docked before the step line, so they keep their place in a narrow
+             window; Update-PASUITopBarFit (Views.ps1) shortens the step line, the brand and the badge to fit. -->
+        <DockPanel x:Name="TopBar" VerticalAlignment="Center">
           <Button x:Name="NavHome" DockPanel.Dock="Left" Style="{StaticResource Ghost}" Padding="6,0" ToolTip="Back to the start page"
                   AutomationProperties.Name="PASeasyInstall, back to the start page">
             <StackPanel Orientation="Horizontal">
-              <Image x:Name="BrandIcon" Width="20" Height="20" Margin="0,0,8,0"/>
-              <TextBlock Text="PASeasyInstall" FontWeight="Bold" FontSize="14" Foreground="{StaticResource Text}"/>
+              <Image x:Name="BrandIcon" Width="20" Height="20"/>
+              <TextBlock x:Name="BrandText" Text="PASeasyInstall" FontWeight="Bold" FontSize="14" Foreground="{StaticResource Text}" Margin="8,0,0,0"/>
             </StackPanel>
           </Button>
-          <StackPanel x:Name="Steps" DockPanel.Dock="Left" Orientation="Horizontal" Margin="18,0,0,0" VerticalAlignment="Center"/>
           <CheckBox x:Name="OptAdvanced" DockPanel.Dock="Right" Style="{StaticResource Switch}" Content="Advanced" Margin="14,0,0,0"
                     ToolTip="Show the settings most labs never need" Visibility="Collapsed"/>
           <Border x:Name="SimBadge" DockPanel.Dock="Right" Background="{StaticResource SimBg}" BorderBrush="{StaticResource SimLine}" BorderThickness="1"
-                  CornerRadius="11" Padding="9,2" VerticalAlignment="Center" Visibility="Collapsed"
-                  ToolTip="Simulated installer: no server is contacted">
+                  CornerRadius="11" Padding="9,2" VerticalAlignment="Center" Visibility="Collapsed" Margin="14,0,0,0"
+                  ToolTip="Simulated installer: no server is contacted" AutomationProperties.Name="Simulation">
             <StackPanel Orientation="Horizontal">
-              <TextBlock Style="{StaticResource Icon}" Text="&#xE7FC;" FontSize="11" Foreground="{StaticResource SimFg}" Margin="0,1,6,0" VerticalAlignment="Center"/>
-              <TextBlock Text="Simulation" Foreground="{StaticResource SimFg}" FontSize="11.5" FontWeight="SemiBold"/>
+              <TextBlock Style="{StaticResource Icon}" Text="&#xE7FC;" FontSize="11" Foreground="{StaticResource SimFg}" Margin="0,1,0,0" VerticalAlignment="Center"/>
+              <TextBlock x:Name="SimText" Text="Simulation" Foreground="{StaticResource SimFg}" FontSize="11.5" FontWeight="SemiBold" Margin="6,0,0,0"/>
             </StackPanel>
           </Border>
+          <StackPanel x:Name="Steps" Orientation="Horizontal" Margin="18,0,0,0" VerticalAlignment="Center" HorizontalAlignment="Left" ClipToBounds="True"/>
         </DockPanel>
       </Border>
 

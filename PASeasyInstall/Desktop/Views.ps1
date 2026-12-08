@@ -63,6 +63,8 @@ function Show-PASUISteps {
         $label = New-PASUIText $steps[$i].Title
         $label.FontSize = 12.5
         $label.VerticalAlignment = 'Center'
+        # Update-PASUITopBarFit hides the labels of the other steps first, the current one last.
+        $label.Uid = 'step-label'
         if ($i -eq $position) {
             $dot.Background = Get-PASUIBrush 'Accent'
             $dot.BorderBrush = Get-PASUIBrush 'Accent'
@@ -70,6 +72,7 @@ function Show-PASUISteps {
             $number.Foreground = [Windows.Media.Brushes]::White
             $number.FontWeight = [Windows.FontWeights]::Bold
             $label.FontWeight = [Windows.FontWeights]::SemiBold
+            $label.Uid = 'step-label-current'
         } elseif ($i -lt $position) {
             $dot.Background = Get-PASUIBrush 'OkBg'
             $dot.BorderBrush = Get-PASUIBrush 'OkLine'
@@ -100,6 +103,57 @@ function Show-PASUISteps {
                 Invoke-PASUISafe { Invoke-PASUIClick $id }
             })
         [void]$ui.Steps.Children.Add($step)
+    }
+}
+
+function Update-PASUITopBarFit {
+    <# Makes the top bar fit the width of the window. The badge and the Advanced switch always stay; what gives
+       way, in this order: the labels of the other steps, the brand name, the word "Simulation" (its icon and
+       tooltip stay), the label of the current step. Returns the level used (0 = everything shown). #>
+    $bar = $ui.TopBar
+    $width = $bar.ActualWidth
+    $labels = @()
+    foreach ($step in $ui.Steps.Children) {
+        if ($step -is [Windows.Controls.Button]) {
+            $labels += $step.Content.Children[1]
+        }
+    }
+    $infinite = New-Object Windows.Size([double]::PositiveInfinity, [double]::PositiveInfinity)
+    for ($level = 0; $level -le 4; $level++) {
+        foreach ($label in $labels) {
+            Set-PASUIShown $label (-not (($level -ge 1 -and $label.Uid -eq 'step-label') -or $level -ge 4))
+        }
+        Set-PASUIShown $ui.BrandText ($level -lt 2)
+        Set-PASUIShown $ui.SimText ($level -lt 3)
+        if ($width -le 0) {
+            # Not laid out yet: everything is shown; the SizeChanged of the bar comes back here.
+            return 0
+        }
+        # A hidden child marks its parents for a new measure only when WPF lays the window out again; the
+        # measure below needs them marked now, or it returns the width of the last layout.
+        foreach ($changed in @($labels) + @($ui.BrandText, $ui.SimText)) {
+            $node = $changed
+            while ($node -and $node -ne $bar) {
+                $node.InvalidateMeasure()
+                $node = [Windows.Media.VisualTreeHelper]::GetParent($node)
+            }
+        }
+        $bar.InvalidateMeasure()
+        $bar.Measure($infinite)
+        if ($bar.DesiredSize.Width -le $width) {
+            return $level
+        }
+    }
+    # Narrower still: the step line is cut at the right.
+    return 4
+}
+
+function Set-PASUIShown {
+    param($Element, [bool]$Shown)
+    if ($Shown) {
+        $Element.Visibility = 'Visible'
+    } else {
+        $Element.Visibility = 'Collapsed'
     }
 }
 
@@ -798,7 +852,8 @@ function Show-PASUIRunStatus {
                 $them = 'it is'
             }
             $inner += New-PASUIText ('Or finish the lab without ' + ($leave -join ', ') + ': ' + $them + ' left out, not installed and not connected to the Vault. Add a left-out server later with a new installation.') -Brush 'TextSoft' -Margin '0,10,0,10'
-        } else {
+        } elseif (-not $failures.Count) {
+            # With a failed step the text of the box says this already.
             $inner += New-PASUIText 'Steps that are finished are not repeated.' -Brush 'TextSoft' -Margin '0,10,0,10'
         }
         $actions = @()
@@ -816,7 +871,12 @@ function Show-PASUIRunStatus {
             $actions += New-PASUIButton 'act-resume' 'Continue the installation' 'Btn' -Margin '0,0,10,6'
         }
         $actions += New-PASUIButton 'act-diag' 'Save the logs as a ZIP' 'Btn' -Margin '0,0,10,6'
-        $inner += New-PASUIRow $actions
+        $row = New-PASUIRow $actions
+        if ($failures.Count -and -not $leave.Count) {
+            # No line of text between the error and the buttons: the same space as with one.
+            $row.Margin = '0,14,0,0'
+        }
+        $inner += $row
         $content += New-PASUIBox 'bad' 'The installation stopped.' $text -Content $inner
     }
     if ($S.Health) {

@@ -57,7 +57,7 @@ BeforeAll {
         Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml
         $script:window = [Windows.Markup.XamlReader]::Parse([IO.File]::ReadAllText((Join-Path $uiRoot 'Window.xaml')))
         $script:ui = @{}
-        foreach ($name in @('Shell', 'Main', 'Steps', 'OptAdvanced', 'Notice', 'NoticeIcon', 'NoticeText', 'Bar', 'BtnBack', 'BtnNext',
+        foreach ($name in @('Shell', 'Main', 'TopBar', 'BrandText', 'SimBadge', 'SimText', 'Steps', 'OptAdvanced', 'Notice', 'NoticeIcon', 'NoticeText', 'Bar', 'BtnBack', 'BtnNext',
                 'NextBusy', 'NextText', 'NextArrow', 'BarText', 'Page', 'PageHost')) {
             $script:ui[$name] = $script:window.FindName($name)
         }
@@ -583,6 +583,53 @@ Describe 'Desktop screens' {
         ($steps | ForEach-Object { [string]$_.Tag }) -join ',' | Should -Be 'step-media,step-lab,step-servers,step-review'
         # Finished steps can be pressed; the current one and the ones ahead cannot.
         ($steps | ForEach-Object { [string]$_.IsEnabled }) -join ',' | Should -Be 'True,True,False,False'
+    }
+    It 'keeps the Simulation badge and the Advanced switch in a narrow window and shortens the step line instead' {
+        $script:S = New-PASUIState
+        $script:S.Screen = 'servers'
+        Show-PASUISteps
+        $script:ui.SimBadge.Visibility = 'Visible'
+        $script:ui.OptAdvanced.Visibility = 'Visible'
+        $bar = $script:ui.TopBar
+        $levels = @{}
+        try {
+            foreach ($width in @(900, 600, 520)) {
+                # Lay the shell out at this width twice: once to fit the bar, once with what the fit changed.
+                for ($pass = 0; $pass -lt 2; $pass++) {
+                    $script:ui.Shell.Measure((New-Object Windows.Size($width, 660)))
+                    $script:ui.Shell.Arrange((New-Object Windows.Rect(0, 0, $width, 660)))
+                    $levels[$width] = Update-PASUITopBarFit
+                }
+                foreach ($part in @($script:ui.SimBadge, $script:ui.OptAdvanced)) {
+                    $part.ActualWidth | Should -BeGreaterThan 0 -Because "at $width the badge and the switch are shown"
+                    $left = $part.TransformToAncestor($bar).Transform((New-Object Windows.Point(0, 0))).X
+                    ($left + $part.ActualWidth) | Should -BeLessOrEqual ($bar.ActualWidth + 0.5) -Because "at $width nothing is pushed out of the bar"
+                }
+            }
+            $levels[900] | Should -Be 0
+            $levels[600] | Should -BeGreaterThan 0
+            $levels[520] | Should -BeGreaterOrEqual $levels[600]
+            # The current step keeps its label longest.
+            $labels = @($script:ui.Steps.Children | Where-Object { $_ -is [Windows.Controls.Button] } | ForEach-Object { $_.Content.Children[1] })
+            $script:ui.Shell.Measure((New-Object Windows.Size(600, 660)))
+            $script:ui.Shell.Arrange((New-Object Windows.Rect(0, 0, 600, 660)))
+            $null = Update-PASUITopBarFit
+            @($labels | Where-Object { $_.Visibility -eq 'Visible' } | ForEach-Object { $_.Text }) -join ',' | Should -Be 'Servers'
+        } finally {
+            $script:ui.SimBadge.Visibility = 'Collapsed'
+            $script:ui.OptAdvanced.Visibility = 'Collapsed'
+        }
+    }
+    It 'says once that finished steps are not repeated when a step failed' {
+        $state = New-PASUIState
+        $state.Run = [pscustomobject]@{
+            RunId = ('b' * 32); Name = 'lab'; Status = 'Failed'; Message = ''
+            Components = @([pscustomobject]@{ Id = 'vault'; Type = 'Vault'; Status = 'Failed'; Message = '' })
+            Events = @([pscustomobject]@{ TimestampUtc = '2026-11-21T10:00:00Z'; Component = 'vault'; Stage = 'install'; Event = 'TaskFailed'; Level = 'Error'; Status = 'Failed'; Message = 'exit code 1603' })
+        }
+        $page = Get-TestPage $state 'run'
+        $page.Text | Should -Match 'Try this step again'
+        ([regex]::Matches($page.Text, 'Steps that are finished are not repeated')).Count | Should -Be 1
     }
     It 'lists the installations of this computer on the start page' {
         $state = New-PASUIState
