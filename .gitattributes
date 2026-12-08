@@ -1,0 +1,2 @@
+# Shell scripts of the development skills run in bash (Git Bash and Proxmox nodes): keep LF on checkout.
+.claude/skills/**/*.sh text eol=lf

@@ -59,6 +59,10 @@ Tests share `Tests/TestHelpers.ps1` (repository paths, `Import-PASTestModule`). 
 `InModuleScope PASeasyInstall { ... }` or `Mock -ModuleName PASeasyInstall`. `Tests/OnTarget/` holds manual checks
 that run on a disposable server; CI does not run them.
 
+Lab and end-to-end tests run on the owner's Proxmox lab: read `.claude/skills/paslab-proxmox/SKILL.md` first
+(VM layout, reset/start/verify with `scripts/paslab.sh`, rebuild). Addresses and the lab password stay outside
+the repository (private lab file, gitignored `.env`).
+
 UI development without servers: `.\Start-PASeasyInstall.ps1 -Backend Mock`. The window can walk itself:
 `powershell -STA -File PASeasyInstall\Desktop\App.ps1 -Backend Mock -SelfTest <scenario.json>` presses its own buttons
 through UI Automation, checks what it shows and saves every screen as a PNG (see `Desktop/SelfTest.ps1`); it needs no
