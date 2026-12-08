@@ -27,3 +27,5 @@ test-results.xml
 
 # Built documentation site (zensical build output)
 /site/
+
+.env
