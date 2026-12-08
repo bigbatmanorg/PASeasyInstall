@@ -29,6 +29,9 @@ Facts that save time:
   script block sees no window variable, only its arguments and the backend commands.
 - Passwords stay in `PasswordBox`es as SecureString; the model only stores `'set'`. Never put a password into `$S`.
 - New code: one statement per line; a file with non-ASCII characters must be UTF-8 **with BOM**.
+- Layout that depends on width: see `Update-PASUITopBarFit` (Views.ps1). After hiding a child, `Measure()` on an
+  ancestor returns the old size until the chain is invalidated (`InvalidateMeasure()` up the visual tree). A Pester
+  test can lay out the never-shown shell itself: `$ui.Shell.Measure(size)` + `$ui.Shell.Arrange(rect)`, twice.
 
 ## 2. The loop for a small change
 
