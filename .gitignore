@@ -29,3 +29,6 @@ test-results.xml
 /site/
 
 .env
+
+# Scratch output of local development (UI screenshots, walks)
+/.scratch/
