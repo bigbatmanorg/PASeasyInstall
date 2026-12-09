@@ -662,7 +662,12 @@ function Invoke-PASUITestWalk {
     }
 
     Assert-PASUIShown 'RunStatus' 'The lab is installed' 'run finished'
+    # A narrow window (a small screen) shows only the icons of the navigation; the count is then the tooltip.
     $navText = Get-PASUIShownText $ui.NavItems
+    $installations = @($ui.NavItems.Children | Where-Object { [string]$_.Uid -eq 'nav-installations' }) | Select-Object -First 1
+    if ($installations -and $installations.ToolTip) {
+        $navText += ' ' + [string]$installations.ToolTip
+    }
     Assert-PASUITest ($navText -match '\d+ on this computer') 'the navigation counts the installation started in this window'
     Save-PASUISnapshot '7-run-finished'
     if ($Scenario.PSObject.Properties['forgetAccounts'] -and [bool]$Scenario.forgetAccounts) {

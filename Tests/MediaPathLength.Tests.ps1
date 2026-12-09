@@ -45,6 +45,12 @@ Describe 'Media in a path that is too long for Windows' {
         @($items | Where-Object Component -eq 'PVWA').Count | Should -Be 0
     }
     It 'is read normally when long paths are on' {
+        # Windows itself must read the long path: a mock of the setting cannot do that on a machine without it.
+        $setting = Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name LongPathsEnabled -ErrorAction SilentlyContinue
+        if (-not $setting -or [int]$setting.LongPathsEnabled -ne 1) {
+            Set-ItResult -Skipped -Because 'Windows long paths are off on this machine (LongPathsEnabled is not 1)'
+            return
+        }
         Mock -ModuleName PASeasyInstall Test-PASLongPathsEnabled { $true }
         $items = @(Get-PASMediaInventory -Path $script:media)
         @($items | Where-Object Component -eq 'PVWA').Count | Should -Be 1
