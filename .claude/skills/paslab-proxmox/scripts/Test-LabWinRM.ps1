@@ -5,6 +5,8 @@ param(
 # Signs in over WinRM HTTPS (5986) as .\Administrator with labPassword from the repository's .env and prints
 # host facts. Prints "<address> OK ..." or "<address> FAILED <reason>" per address; exits 1 if any failed.
 $ErrorActionPreference = 'Stop'
+# powershell.exe -File passes "a,b" as one string: split it into addresses.
+$Address = @($Address | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
 $envFile = Join-Path $PSScriptRoot '..\..\..\..\.env'
 $line = Get-Content -LiteralPath $envFile | Where-Object { $_ -like 'labPassword=*' } | Select-Object -First 1
 if (-not $line) {
