@@ -31,6 +31,7 @@ BeforeAll {
     New-TestZip (Join-Path $media 'CorePAS/Vault/Disaster Recovery-Rls-v15.0.zip') @('setup.exe')
     New-TestZip (Join-Path $media 'CorePAS/Password Vault Web Access/Password Vault Web Access-Rls-v15.0.zip') @('x')
     New-TestZip (Join-Path $media 'keys.zip') @('master/recpub.key', 'master/recprv.key')
+    New-TestZip (Join-Path $media 'CorePAS/Vault/PA Key Gen-Rls-v15.0.zip') @('PAKeyGen.exe', 'libssl-3-x64.dll')
     # Bundle: CPM/PSM/PSMP only inside; PVWA also loose (duplicate must be dropped).
     New-TestZip (Join-Path $media 'Privileged Access Manager Self-Hosted_15.0.zip') @(
         'CorePAS/Password Vault Web Access/Password Vault Web Access-Rls-v15.0.zip',
@@ -185,9 +186,10 @@ Describe 'Media inventory and selection' {
         @($script:inventory | Where-Object { $_.Name -match 'Ansible' }).Count | Should -Be 0
         @(Get-ChildItem (Join-Path $env:PAS_EASY_DATA_ROOT 'MediaCache') -ErrorAction SilentlyContinue).Count | Should -Be 0
     }
-    It 'recommends Ubuntu24 PSMP and the recovery key from the key archive' {
+    It 'recommends Ubuntu24 PSMP and the PA Key Gen package, and no key out of a key archive' {
         $script:selection.PSMP.Variant | Should -Be 'Ubuntu24'
-        $script:selection.RecoveryKey.Entry | Should -Be 'master/recpub.key'
+        $script:selection.KeyGen.Name | Should -Be 'PA Key Gen-Rls-v15.0.zip'
+        $script:selection.ContainsKey('RecoveryKey') | Should -BeFalse
         $script:selection.License.Name | Should -Be 'license.xml'
     }
 }
@@ -205,11 +207,14 @@ Describe 'Deployment composition' {
         $script:c.execution.mode | Should -Be 'Parallel'
         $script:c.hosts['vault01'].user | Should -Be 'Administrator'
     }
-    It 'extracts only selected bundle entries into the media cache, and only the public recovery key' {
+    It 'extracts only selected bundle entries into the media cache, and never a key' {
         $cpm = @($script:c.components | Where-Object { $_.type -eq 'CPM' })[0]
         $cpm.media | Should -Match 'MediaCache'
         Test-Path -LiteralPath $cpm.media | Should -BeTrue
-        $script:c.media.PublicRecoveryKey | Should -Match 'recpub\.key$'
+        $script:c.media.Contains('PublicRecoveryKey') | Should -BeFalse
+        $script:c.media.PAKeyGenZip | Should -Match 'PA Key Gen-Rls-v15\.0\.zip$'
+        @(Get-ChildItem (Join-Path $env:PAS_EASY_DATA_ROOT 'MediaCache') -Recurse -File | Where-Object Name -eq 'recpub.key').Count |
+            Should -Be 0
         @(Get-ChildItem (Join-Path $env:PAS_EASY_DATA_ROOT 'MediaCache') -Recurse -File | Where-Object Name -eq 'recprv.key').Count |
             Should -Be 0
         $script:c.media.ServerZip | Should -Match 'Server-Rls-v15.0.zip$'
@@ -494,6 +499,74 @@ Describe 'Desktop model' {
         $sources[1].Labels -join ',' | Should -Match 'license'
         @($sources | Where-Object { $_.Missing }).Count | Should -Be 0
     }
+    It 'includes or leaves out a part with its check box, and every found part with one box' {
+        $state = New-PASUIState
+        $state.MediaItems = @(Get-PASMediaInventory -Path @($media))
+        $state.MediaSelection = Get-PASMediaSelection -Inventory $state.MediaItems 3>$null
+        $state.MediaScanned = $true
+        Test-PASUIAllFoundIncluded $state | Should -BeFalse
+        Set-PASUIAllFoundIncluded -State $state -Include $true
+        foreach ($kind in @('Vault', 'DR', 'PVWA', 'CPM', 'PSM', 'PSMP')) { Test-PASUIPartIncluded $state $kind | Should -BeTrue }
+        $state.VaultMode | Should -Be 'PrimaryDR'
+        Test-PASUIAllFoundIncluded $state | Should -BeTrue
+        Set-PASUIPartIncluded -State $state -Kind 'DR' -Include $false
+        $state.VaultMode | Should -Be 'Primary'
+        Set-PASUIPartIncluded -State $state -Kind 'PSMP' -Include $false
+        $state.Counts.PSMP | Should -Be 0
+        # A count above one stays when the part stays in.
+        $state.Counts.PVWA = 2
+        Set-PASUIPartIncluded -State $state -Kind 'PVWA' -Include $true
+        $state.Counts.PVWA | Should -Be 2
+        Set-PASUIPartIncluded -State $state -Kind 'Vault' -Include $false
+        $state.VaultMode | Should -Be 'Existing'
+        $rows = @(Get-PASUIMediaRows $state)
+        ($rows | Where-Object Kind -eq 'PVWA').Part | Should -BeTrue
+        ($rows | Where-Object Kind -eq 'PVWA').Included | Should -BeTrue
+        ($rows | Where-Object Kind -eq 'PACLI').Part | Should -BeFalse
+        @($rows | Where-Object Kind -eq 'RecoveryKey').Count | Should -Be 0
+    }
+    It 'keeps a file chosen by hand over what a later scan finds, until "Use found"' {
+        $state = New-PASUIState
+        $auto = Get-PASMediaSelection -Inventory @(Get-PASMediaInventory -Path @($media)) 3>$null
+        $state.MediaAuto = $auto
+        $state.MediaSelection = Merge-PASUIMediaSelection $state $auto
+        $own = Join-Path $TestDrive 'own-keygen'
+        New-Item -ItemType Directory $own -Force | Out-Null
+        [IO.File]::WriteAllText((Join-Path $own 'PAKeyGen.exe'), 'synthetic')
+        $item = New-PASUIManualMediaItem -Kind 'KeyGen' -Path $own -Items @(Get-PASMediaInventory -Path @($own))
+        $item.Path | Should -Be (Join-Path $own 'PAKeyGen.exe')
+        Set-PASUIManualMedia -State $state -Kind 'KeyGen' -Item $item
+        $state.MediaSelection.KeyGen.Path | Should -Be $item.Path
+        # The next scan chooses on its own again; the hand-chosen file stays on top.
+        $state.MediaSelection = Merge-PASUIMediaSelection $state $auto
+        $state.MediaSelection.KeyGen.Path | Should -Be $item.Path
+        (@(Get-PASUIMediaRows $state) | Where-Object Kind -eq 'KeyGen').Manual | Should -BeTrue
+        Get-PASUICommandText $state | Should -Match ([regex]::Escape("`$media['KeyGen'] = '" + $item.Path + "'"))
+        Set-PASUIManualMedia -State $state -Kind 'KeyGen' -Item $null
+        $state.MediaSelection.KeyGen.Name | Should -Be $auto.KeyGen.Name
+    }
+    It 'uses a file the inventory does not know by name as the user chose it, but never a missing path' {
+        $file = Join-Path $TestDrive 'renamed-server.zip'
+        [IO.File]::WriteAllText($file, 'synthetic')
+        $item = New-PASUIManualMediaItem -Kind 'Vault' -Path $file -Items @()
+        $item.Component | Should -Be 'Vault'
+        $item.Path | Should -Be $file
+        { New-PASUIManualMediaItem -Kind 'Vault' -Path (Join-Path $TestDrive 'nothing.zip') } | Should -Throw '*Not found*'
+    }
+    It 'asks for the keys folder only with own keys, and passes it to the installer command' {
+        $state = New-PASUIState
+        $null = Add-PASUIMediaSource -State $state -Paths @($media)
+        $state.MediaItems = @(Get-PASMediaInventory -Path @($media))
+        $state.MediaScanned = $true
+        @(Get-PASUIInputIssues $state 'media').Count | Should -Be 0
+        $state.KeySource = 'Operator'
+        @(Get-PASUIInputIssues $state 'media') -join ' ' | Should -Match 'folder with your Vault keys'
+        $state.KeysFolder = Join-Path $TestDrive 'no-such-keys'
+        @(Get-PASUIInputIssues $state 'media') -join ' ' | Should -Match 'does not exist'
+        $state.KeysFolder = $TestDrive
+        @(Get-PASUIInputIssues $state 'media').Count | Should -Be 0
+        Get-PASUICommandText $state | Should -Match ([regex]::Escape("-KeysFolder '" + $TestDrive + "'"))
+    }
     It 'marks an added path that does not exist' {
         $state = New-PASUIState
         $gone = Join-Path $TestDrive 'not-there'
@@ -558,6 +631,26 @@ Describe 'Desktop screens' {
         Test-PageControl $page 'act-retry' | Should -BeTrue
         Test-PageControl $page 'act-health' | Should -BeFalse
         (Get-TestPage $state 'lab').Text | Should -Match 'Choose the lab components'
+    }
+    It 'shows a check box and "Change..." for every part of the media, and the keys choice' {
+        $state = New-PASUIState
+        $null = Add-PASUIMediaSource -State $state -Paths @($media)
+        $state.MediaItems = @(Get-PASMediaInventory -Path @($media))
+        $state.MediaSelection = Get-PASMediaSelection -Inventory $state.MediaItems 3>$null
+        $state.MediaScanned = $true
+        $page = Get-TestPage $state 'media'
+        foreach ($id in @('media-all', 'media-use-Vault', 'media-use-PVWA', 'act-media-change-KeyGen', 'act-media-change-License', 'keys-Generate', 'keys-Operator')) {
+            Test-PageControl $page $id | Should -BeTrue
+        }
+        Test-PageControl $page 'media-use-PACLI' | Should -BeFalse
+        Test-PageControl $page 'f-keysfolder' | Should -BeFalse
+        $state.KeySource = 'Operator'
+        $state.MediaEditing = 'KeyGen'
+        $page = Get-TestPage $state 'media'
+        Test-PageControl $page 'f-keysfolder' | Should -BeTrue
+        Test-PageControl $page 'f-media-override' | Should -BeTrue
+        Test-PageControl $page 'act-media-pick-folder' | Should -BeTrue
+        $page.Text | Should -Match 'not needed: the Vault gets your own keys'
     }
     It 'shows the problems and no Install button when the plan is not valid' {
         $state = New-PASUIState

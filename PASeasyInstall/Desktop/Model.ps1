@@ -19,7 +19,7 @@ $script:PASUITypeNames = @{
 $script:PASUIMediaNames = [ordered]@{
     Vault = 'Vault server'
     PACLI = 'PACLI (Vault command line)'
-    KeyGen = 'Key generator'
+    KeyGen = 'Key generator (PA Key Gen)'
     DR = 'Disaster Recovery'
     PVWA = 'PVWA'
     CPM = 'CPM'
@@ -28,9 +28,11 @@ $script:PASUIMediaNames = [ordered]@{
     HTML5GW = 'HTML5 Gateway (Linux)'
     PTA = 'PTA (Linux)'
     License = 'Vault license (license.xml)'
-    RecoveryKey = 'Recovery public key (recpub.key)'
     Prerequisite = 'Visual C++ runtimes'
 }
+# The media rows that are parts of the lab: their check box includes the part (Vault: a new Vault; DR: a DR
+# Vault with it; a component: one of it). The other rows are what those parts need.
+$script:PASUIMediaParts = @('Vault', 'DR', 'PVWA', 'CPM', 'PSM', 'PSMP', 'HTML5GW', 'PTA')
 
 $script:PASUIStageNames = @{
     'media-upload' = 'Copying the installer'
@@ -83,6 +85,18 @@ function New-PASUIState {
         MediaItems = @()
         MediaSelection = @{}
         MediaScanned = $false
+        # Files the user chose for a row ("Change..."): Kind -> inventory item. They win over what a scan picks,
+        # also after a later scan. The row being changed, and the path typed for it.
+        MediaManual = @{}
+        # What the last scan chose on its own, before the files chosen by hand were put over it.
+        MediaAuto = @{}
+        MediaEditing = ''
+        MediaOverridePath = ''
+        # A chosen file being read in the background: @{ Kind; Path }.
+        MediaPending = $null
+        # The Vault keys: Generate (PAKeyGen makes lab keys on the Vault) or Operator (the keys in KeysFolder).
+        KeySource = 'Generate'
+        KeysFolder = ''
 
         LabName = 'MyPAM'
         Preset = 'custom' # Legacy value for saved UI scenarios; the UI offers only direct component selection
@@ -366,8 +380,16 @@ function Get-PASUIInputIssues {
             [void]$issues.Add('Add the folder or the files that hold the CyberArk installer media.')
         } elseif (-not $State.MediaScanned) {
             [void]$issues.Add('The media is still being looked through.')
-        } elseif (-not @($State.MediaItems | Where-Object { $script:PASUIMediaNames.Contains([string]$_.Component) }).Count) {
+        } elseif (-not @($State.MediaItems | Where-Object { $script:PASUIMediaNames.Contains([string]$_.Component) }).Count -and -not $State.MediaManual.Count) {
             [void]$issues.Add('No CyberArk installer was recognised in what you added.')
+        }
+        if ($State.KeySource -eq 'Operator') {
+            $folder = ([string]$State.KeysFolder).Trim().Trim('"')
+            if (-not $folder) {
+                [void]$issues.Add('Enter the folder with your Vault keys, or let PAKeyGen generate lab keys.')
+            } elseif (-not (Test-Path -LiteralPath $folder -PathType Container)) {
+                [void]$issues.Add("The keys folder $folder does not exist.")
+            }
         }
     }
     if ($Screen -eq 'lab') {
@@ -548,13 +570,152 @@ function Get-PASUIMediaSourceOf {
     return $best
 }
 
+function Merge-PASUIMediaSelection {
+    # What a scan chose, with the files the user chose by hand put over it. Returns the selection to use.
+    param([hashtable]$State, [hashtable]$Selection)
+    $merged = @{}
+    if ($Selection) {
+        foreach ($key in @($Selection.Keys)) {
+            $merged[$key] = $Selection[$key]
+        }
+    }
+    foreach ($key in @($State.MediaManual.Keys)) {
+        $merged[$key] = $State.MediaManual[$key]
+    }
+    return $merged
+}
+
+function New-PASUIManualMediaItem {
+    # The item for a file the user chose for a row. $Items: what the inventory recognised at that path. An
+    # item of the row's kind is taken as it is; a file the inventory does not know by its name is used as the
+    # user said (the plan check reads it again before anything is installed).
+    param([string]$Kind, [string]$Path, [object[]]$Items = @())
+    $match = @($Items | Where-Object { [string]$_.Component -eq $Kind })
+    if ($match.Count) {
+        return $match[0]
+    }
+    $full = [IO.Path]::GetFullPath($Path)
+    if (-not (Test-Path -LiteralPath $full)) {
+        throw "Not found: $full"
+    }
+    $version = ''
+    if ([IO.Path]::GetFileName($full) -match '(?i)-rls-v?([0-9][0-9.]*[0-9])') {
+        $version = $Matches[1]
+    }
+    return [pscustomobject]@{
+        Component = $Kind
+        Name = [IO.Path]::GetFileName($full)
+        Version = $version
+        Variant = ''
+        Path = $full
+        Entry = ''
+        Source = $full
+        Container = 'File'
+        Damaged = $false
+    }
+}
+
+function Set-PASUIManualMedia {
+    # Uses the item for a row from now on (also after the next scan). $null: back to what the scan finds.
+    param([hashtable]$State, [string]$Kind, $Item)
+    if ($null -eq $Item) {
+        $State.MediaManual.Remove($Kind)
+    } else {
+        $State.MediaManual[$Kind] = $Item
+    }
+    $State.MediaSelection = Merge-PASUIMediaSelection $State $State.MediaSelection
+    if ($null -eq $Item -and $State.MediaAuto.ContainsKey($Kind)) {
+        $State.MediaSelection[$Kind] = $State.MediaAuto[$Kind]
+    } elseif ($null -eq $Item) {
+        $State.MediaSelection.Remove($Kind)
+    }
+    $State.MediaEditing = ''
+    $State.MediaOverridePath = ''
+    $State.Preflight = $null
+}
+
+function Test-PASUIPartIncluded {
+    # Is this part (a row of $script:PASUIMediaParts) in the lab as it is chosen now?
+    param([hashtable]$State, [string]$Kind)
+    switch ($Kind) {
+        'Vault' { return ($State.VaultMode -ne 'Existing') }
+        'DR' { return ($State.VaultMode -eq 'PrimaryDR') }
+    }
+    return ([int]$State.Counts[$Kind] -gt 0)
+}
+
+function Set-PASUIPartIncluded {
+    # Includes a part in the lab or leaves it out: a new Vault or an existing one, a DR Vault or none, one of a
+    # component or none (a count above one stays; the Lab step sets counts).
+    param([hashtable]$State, [string]$Kind, [bool]$Include)
+    switch ($Kind) {
+        'Vault' {
+            if ($Include -and $State.VaultMode -eq 'Existing') {
+                $State.VaultMode = 'Primary'
+            } elseif (-not $Include) {
+                $State.VaultMode = 'Existing'
+            }
+        }
+        'DR' {
+            if ($Include) {
+                $State.VaultMode = 'PrimaryDR'
+            } elseif ($State.VaultMode -eq 'PrimaryDR') {
+                $State.VaultMode = 'Primary'
+            }
+        }
+        default {
+            if ($Include -and [int]$State.Counts[$Kind] -lt 1) {
+                $State.Counts[$Kind] = 1
+            } elseif (-not $Include) {
+                $State.Counts[$Kind] = 0
+            }
+        }
+    }
+    $State.Preflight = $null
+}
+
+function Test-PASUIAllFoundIncluded {
+    # $true when every part that has media is in the lab (the "include everything found" box).
+    param([hashtable]$State)
+    $any = $false
+    foreach ($kind in $script:PASUIMediaParts) {
+        if ($State.MediaSelection.ContainsKey($kind)) {
+            $any = $true
+            if (-not (Test-PASUIPartIncluded $State $kind)) {
+                return $false
+            }
+        }
+    }
+    return $any
+}
+
+function Set-PASUIAllFoundIncluded {
+    # Includes every part that has media, or leaves every part out.
+    param([hashtable]$State, [bool]$Include)
+    foreach ($kind in $script:PASUIMediaParts) {
+        if (-not $Include) {
+            if ($kind -ne 'DR') {
+                Set-PASUIPartIncluded $State $kind $false
+            }
+            continue
+        }
+        if ($State.MediaSelection.ContainsKey($kind)) {
+            Set-PASUIPartIncluded $State $kind $true
+        }
+    }
+}
+
 function Get-PASUIMediaRows {
     # One row per kind of media: Kind, Label, Found, Detail (version and file name), Source (the added folder
-    # or file it was found in) and Inside (the ZIP bundle that holds it, when it lies inside one).
+    # or file it was found in), Inside (the ZIP bundle that holds it, when it lies inside one), Manual (chosen
+    # by hand), Part (the row includes a part of the lab) and Included (that part is in the lab now).
     param([hashtable]$State)
     $rows = New-Object System.Collections.ArrayList
     foreach ($kind in $script:PASUIMediaNames.Keys) {
         $found = @($State.MediaItems | Where-Object { [string]$_.Component -eq $kind })
+        if ($State.MediaManual.ContainsKey($kind)) {
+            $found = @($State.MediaManual[$kind])
+        }
         $detail = ''
         $source = ''
         $inside = ''
@@ -594,6 +755,14 @@ function Get-PASUIMediaRows {
                 $detail = 'taken from the ' + $carrier[0] + ' installer'
             }
         }
+        if ($kind -eq 'KeyGen' -and $State.KeySource -eq 'Operator') {
+            $detail = 'not needed: the Vault gets your own keys'
+        }
+        $isPart = $script:PASUIMediaParts -contains $kind
+        $included = $false
+        if ($isPart) {
+            $included = Test-PASUIPartIncluded $State $kind
+        }
         [void]$rows.Add([pscustomobject]@{
                 Kind = [string]$kind
                 Label = [string]$script:PASUIMediaNames[$kind]
@@ -601,6 +770,9 @@ function Get-PASUIMediaRows {
                 Detail = $detail
                 Source = $source
                 Inside = $inside
+                Manual = $State.MediaManual.ContainsKey($kind)
+                Part = $isPart
+                Included = $included
             })
     }
     return @($rows)
@@ -705,8 +877,11 @@ function Get-PASUICommandText {
     # The same installation from the PowerShell prompt, for the advanced view. No password in it.
     param([hashtable]$State)
     $lines = New-Object System.Collections.ArrayList
-    $paths = (@(Get-PASUIMediaPaths $State | ForEach-Object { "'" + $_ + "'" }) -join ', ')
+    $paths = (@(Get-PASUIMediaPaths $State | ForEach-Object { "'" + ([string]$_).Replace("'", "''") + "'" }) -join ', ')
     [void]$lines.Add('$media = Get-PASMediaInventory -Path ' + $paths + ' | Get-PASMediaSelection')
+    foreach ($kind in @($State.MediaManual.Keys | Sort-Object)) {
+        [void]$lines.Add('$media[''' + $kind + '''] = ''' + ([string]$State.MediaManual[$kind].Path).Replace("'", "''") + '''')
+    }
     $instances = @(Get-PASUIInstances $State | ForEach-Object { "@{Type='$($_.Type)';Name='$($_.Name)';Address='$($_.Address)';Username='$($_.Username)'}" })
     $command = '$lab = New-PASLabConfiguration -Environment ' + [string]$State.LabName + ' -VaultMode ' + [string]$State.VaultMode
     foreach ($slot in Get-PASUIServerSlots $State) {
@@ -721,6 +896,9 @@ function Get-PASUICommandText {
         $command += ' -ExistingVaultAddress ' + [string]$State.ExistingVault
     }
     $command += ' -ControllerAddress ' + [string]$State.Controller + ' -Media $media -SecurityProfile Lab'
+    if ($State.KeySource -eq 'Operator') {
+        $command += " -KeysFolder '" + ([string]$State.KeysFolder).Trim().Trim('"').Replace("'", "''") + "'"
+    }
     if (-not $State.Hardening) {
         $command += ' -SkipHardening'
     }

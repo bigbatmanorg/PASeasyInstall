@@ -602,6 +602,7 @@ function Get-PASUIPlanArguments {
         LinuxUsername = 'root'
         Media = $S.MediaSelection
         SecurityProfile = 'Lab'
+        KeysFolder = ''
         InstallerName = ([string]$S.InstallerName).Trim()
         InstallerCompany = ([string]$S.InstallerCompany).Trim()
     }
@@ -627,6 +628,9 @@ function Get-PASUIPlanArguments {
     }
     if ($S.AcceptEula) {
         $arguments.AcceptEula = $true
+    }
+    if ($S.KeySource -eq 'Operator' -and $S.VaultMode -ne 'Existing') {
+        $arguments.KeysFolder = ([string]$S.KeysFolder).Trim().Trim('"')
     }
     if (-not $S.Hardening) {
         # Advanced, "Apply the vendor hardening" switched off: install and register, harden nothing.
@@ -769,7 +773,8 @@ function Invoke-PASUIMediaScan {
         $answer = @($result)[-1]
         $S.Scanning = $false
         $S.MediaItems = @($answer.Items)
-        $S.MediaSelection = $answer.Selection
+        $S.MediaAuto = $answer.Selection
+        $S.MediaSelection = Merge-PASUIMediaSelection $S $answer.Selection
         $S.MediaScanned = $true
         Set-PASUINotice
         $then = $S.AfterScan
@@ -812,6 +817,56 @@ function Add-PASUIMedia {
         Show-PASUIMediaSources
     }
     Invoke-PASUIMediaScan
+}
+
+function Use-PASUIMediaOverride {
+    # Uses the file typed or chosen for the row being changed. What lies at the path is read in the background
+    # (a folder can be large); a file the inventory does not know by name is used as the user chose it.
+    $kind = [string]$S.MediaEditing
+    $path = ([string]$S.MediaOverridePath).Trim().Trim('"')
+    if (-not $kind) {
+        return
+    }
+    if (-not $path) {
+        Set-PASUINotice 'info' 'Type or paste the path of the file to use first, or choose it.'
+        return
+    }
+    if ($S.MediaPending) {
+        Set-PASUINotice 'info' 'The file chosen before is still being read. Try again in a moment.'
+        return
+    }
+    if (-not (Test-Path -LiteralPath $path)) {
+        Set-PASUINotice 'error' "Not found: $path"
+        return
+    }
+    Set-PASUINotice 'busy' 'Reading the file you chose...'
+    # The task's callbacks see the window's state only: what they work on is kept there.
+    $S.MediaPending = @{ Kind = $kind; Path = $path }
+    Start-PASUITask -ArgumentList @($path) -ScriptBlock {
+        param([string]$Path)
+        @{ Items = @(Get-PASMediaInventory -Path @($Path)) }
+    } -OnCompleted {
+        param($result)
+        $answer = @($result)[-1]
+        $items = @($answer.Items)
+        $kind = [string]$S.MediaPending.Kind
+        $path = [string]$S.MediaPending.Path
+        $S.MediaPending = $null
+        if ((Test-Path -LiteralPath $path -PathType Container) -and -not @($items | Where-Object { [string]$_.Component -eq $kind }).Count) {
+            Set-PASUINotice 'error' ('No ' + [string]$script:PASUIMediaNames[$kind] + ' was recognised in ' + $path + '. Choose the file itself.')
+            return
+        }
+        $item = New-PASUIManualMediaItem -Kind $kind -Path $path -Items $items
+        Set-PASUIManualMedia -State $S -Kind $kind -Item $item
+        Set-PASUINotice 'info' ([string]$script:PASUIMediaNames[$kind] + ': ' + [string]$item.Name + ' is used now. It stays when the media is looked through again.')
+        if ($S.Screen -eq 'media') {
+            Show-PASUIMediaResult
+        }
+    } -OnFailed {
+        param($failure)
+        $S.MediaPending = $null
+        Set-PASUINotice 'error' ('The file could not be read: ' + [string]$failure.Message)
+    }
 }
 
 function Add-PASUITypedMedia {
@@ -1273,6 +1328,59 @@ function Invoke-PASUIClick {
             }
             return
         }
+        '^act-media-change-(\w+)$' {
+            $S.MediaEditing = $Matches[1]
+            $S.MediaOverridePath = ''
+            Show-PASUIMediaResult
+            return
+        }
+        '^act-media-cancel$' {
+            $S.MediaEditing = ''
+            $S.MediaOverridePath = ''
+            Show-PASUIMediaResult
+            return
+        }
+        '^act-media-auto-(\w+)$' {
+            Set-PASUIManualMedia -State $S -Kind $Matches[1] -Item $null
+            Set-PASUINotice
+            Show-PASUIMediaResult
+            return
+        }
+        '^act-media-use$' {
+            Use-PASUIMediaOverride
+            return
+        }
+        '^act-media-pick-file$' {
+            $path = Select-PASUIFile -Kind Open -Title ('The file to use for ' + [string]$script:PASUIMediaNames[[string]$S.MediaEditing]) -Filter 'Media (*.zip;*.xml;*.exe)|*.zip;*.xml;*.exe|All files (*.*)|*.*'
+            if ($path) {
+                $S.MediaOverridePath = $path
+                Use-PASUIMediaOverride
+            }
+            return
+        }
+        '^act-media-pick-folder$' {
+            $path = Select-PASUIFile -Kind Folder -Title 'An unpacked PAKeyGen folder (PAKeyGen.exe with its DLLs)'
+            if ($path) {
+                $S.MediaOverridePath = $path
+                Use-PASUIMediaOverride
+            }
+            return
+        }
+        '^keys-(Generate|Operator)$' {
+            $S.KeySource = $Matches[1]
+            $S.Preflight = $null
+            Show-PASUIMediaResult
+            Show-PASUIMediaKeys
+            return
+        }
+        '^act-keys-browse$' {
+            $path = Select-PASUIFile -Kind Folder -Title 'The folder with your Vault keys'
+            if ($path) {
+                $S.KeysFolder = $path
+                Show-PASUIMediaKeys
+            }
+            return
+        }
         '^act-media-remove-(\d+)$' {
             Remove-PASUIMediaSource -State $S -Index ([int]$Matches[1])
             Set-PASUINotice
@@ -1492,6 +1600,15 @@ function Set-PASUIField {
             $S.MediaPath = $Value
             return
         }
+        '^f-media-override$' {
+            $S.MediaOverridePath = $Value
+            return
+        }
+        '^f-keysfolder$' {
+            $S.KeysFolder = $Value
+            $S.Preflight = $null
+            return
+        }
         '^f-labname$' {
             $S.LabName = $Value
             return
@@ -1539,6 +1656,20 @@ function Set-PASUIField {
 function Set-PASUIToggle {
     # A check box or the Advanced switch changed.
     param([string]$Id, [bool]$Checked)
+    if ($Id -match '^media-use-(\w+)$') {
+        if ((Test-PASUIPartIncluded $S $Matches[1]) -ne $Checked) {
+            Set-PASUIPartIncluded -State $S -Kind $Matches[1] -Include $Checked
+            Show-PASUIMediaResult
+        }
+        return
+    }
+    if ($Id -eq 'media-all') {
+        if ((Test-PASUIAllFoundIncluded $S) -ne $Checked) {
+            Set-PASUIAllFoundIncluded -State $S -Include $Checked
+            Show-PASUIMediaResult
+        }
+        return
+    }
     switch ($Id) {
         'opt-advanced' {
             $S.Advanced = $Checked

@@ -46,7 +46,7 @@ $script:PASUIBackendContract = [ordered]@{
     'Get-PASMediaSelection' = @('Inventory')
     'New-PASLabConfiguration' = @('Environment', 'VaultMode', 'Instances', 'ControllerAddress', 'PrimaryAddress', 'DRAddress',
         'ExistingVaultAddress', 'Username', 'LinuxUsername', 'PrimaryUsername', 'DRUsername',
-        'Media', 'SecurityProfile', 'AcceptEula', 'InstallerName', 'InstallerCompany', 'SkipHardening')
+        'Media', 'SecurityProfile', 'AcceptEula', 'InstallerName', 'InstallerCompany', 'SkipHardening', 'KeysFolder')
     'Test-PASLabConfiguration' = @('Configuration', 'CheckMedia')
     'Get-PASLabPlan' = @('Configuration')
     'Get-PASCredentialRequirement' = @('Configuration', 'Path')
