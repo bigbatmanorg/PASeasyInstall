@@ -17,6 +17,16 @@ Self-Hosted 15.2 media; the keys were made beforehand by the owner and given as 
 - `Test-PASHealth` was not run: it needs a PVWA, and this lab has none.
 - The Vault's log reports itself as `Server 15.0.0 (15.0.0.76)`.
 
+Release check on the controller VM LABDEPLOY01, rolled back to `clean_os_ready`, same method as 2.0.18:
+
+- The first check's portable ZIP walk (an existing Vault) stopped on the Media step: the window asked for the
+  keys folder before the Lab step lets the operator choose an existing Vault. Fixed: the Lab step asks for the
+  keys of a new Vault; the Media step refuses only a keys folder that does not exist (with a test).
+- After the fix, on a VM rolled back again: the whole test set (`Tools/Invoke-CITests.ps1`) from a local logon as
+  Administrator, elevated: 765 passed, 0 failed, 1 skipped (*is read normally when long paths are on*). The
+  Gallery package folder imports by name (2.0.19, 26 commands); the portable ZIP walks the window with the
+  Mock backend without a failure.
+
 ## 2.0.18 release check, 2026-12-09
 
 On the controller VM LABDEPLOY01 (Windows Server 2022, Windows PowerShell 5.1), rolled back to `clean_os_ready`:
