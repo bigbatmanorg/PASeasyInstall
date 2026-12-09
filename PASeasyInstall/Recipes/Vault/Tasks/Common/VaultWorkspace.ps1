@@ -157,7 +157,16 @@ function Protect-PASeasyVaultWorkspace {
 }
 function Get-PASeasyVaultArchiveName {
     param([string]$Component)
-    switch -Exact ($Component) { 'Server' { 'Server-Rls.zip' }'Disaster Recovery' { 'Disaster Recovery-Rls.zip' }'PACLI' { 'PACLI-Rls.zip' }default { throw 'Unknown Vault media component' } }
+    switch -Exact ($Component) { 'Server' { 'Server-Rls.zip' }'Disaster Recovery' { 'Disaster Recovery-Rls.zip' }'PACLI' { 'PACLI-Rls.zip' }'PAKeyGen' { 'PAKeyGen-Rls.zip' }default { throw 'Unknown Vault media component' } }
+}
+function Get-PASeasyVaultArchiveExecutable {
+    # The program a package must hold at its top level.
+    param([string]$Component)
+    switch -Exact ($Component) {
+        'PACLI' { return 'Pacli.exe' }
+        'PAKeyGen' { return 'PAKeyGen.exe' }
+    }
+    return 'setup.exe'
 }
 function Test-PASeasyVaultExtractedMedia {
     param([hashtable]$Settings, [string]$Component)
@@ -182,7 +191,7 @@ function Test-PASeasyVaultExtractedMedia {
             $item.Length -ne $file.length -or
             (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -cne $file.sha256) { throw 'Vault extracted file differs from its pinned marker' }
     }
-    $exe = if ($Component -eq 'PACLI') { 'Pacli.exe' }else { 'setup.exe' }
+    $exe = Get-PASeasyVaultArchiveExecutable $Component
     if (-not @($record.files | Where-Object { $_.path -ieq $exe }).Count) { throw 'Vault extraction marker lacks required executable' }
     $true
 }
@@ -254,7 +263,7 @@ function Expand-PASeasyVaultMedia {
                     -not $names[$prefix]) { throw 'Vault archive file shadows directory' }
             }
         }
-        $exe = if ($Component -eq 'PACLI') { 'Pacli.exe' }else { 'setup.exe' }
+        $exe = Get-PASeasyVaultArchiveExecutable $Component
         if (-not $names.ContainsKey($exe) -or $names[$exe]) { throw 'Vault archive lacks required executable' }
         $archiveHash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
         # Only after complete ZIP admission create one private, known-owned extraction root.

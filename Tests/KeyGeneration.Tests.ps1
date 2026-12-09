@@ -19,8 +19,16 @@ Describe 'Protected key generation publication (mocked vendor execution)' {
         Set-KeyFixtureFile (Join-Path $settings.AutomationRoot 'PAKeyGen\PAKeyGen.exe') 'SYNTHETIC_TOOL_NOT_EXECUTABLE'
         Set-KeyFixtureFile (Join-Path $settings.KeysDir 'license.xml') 'LICENSE_UNCHANGED'
         Mock Assert-PASeasyKeyGeneratorIdentity {}
+        # The package is extracted by Get-PASeasyKeyTool; here the fixture tool stands for it, with the same
+        # owner and ACL check the real function ends with.
+        Mock Get-PASeasyKeyTool {
+            $tool = Join-Path $settings.AutomationRoot 'PAKeyGen\PAKeyGen.exe'
+            $null = Assert-PASeasyVaultEntry $tool -Protected
+            $tool
+        }
+        Mock Get-PASeasyKeyGenOption { '/l' }
         Mock Invoke-PASeasyKeyNative {
-            param($Tool, $Directory)
+            param($Tool, $Directory, $Option)
             New-PASeasyVaultDirectory (Join-Path $Directory 'master')
             New-PASeasyVaultDirectory (Join-Path $Directory 'operator')
             foreach ($name in @(Get-PASeasyKeyNames)) { Set-KeyFixtureFile (Join-Path $Directory ('master\' + $name)) ('SYNTHETIC_PRIVATE_' + $name) }
@@ -32,6 +40,7 @@ Describe 'Protected key generation publication (mocked vendor execution)' {
         Test-PASeasyKeyReceipt $settings | Should -BeTrue
         (Invoke-PASeasyKeyGeneration $settings).Changed | Should -BeFalse
         Should -Invoke Invoke-PASeasyKeyNative -Exactly 1
+        Should -Invoke Invoke-PASeasyKeyNative -Exactly 1 -ParameterFilter { $Option -eq '/l' }
         [IO.File]::ReadAllText((Join-Path $settings.KeysDir 'license.xml')) | Should -BeExactly LICENSE_UNCHANGED
         @(Get-ChildItem $settings.AutomationRoot -Directory -Filter 'PAKeyGen-attempt-*').Count | Should -Be 0
         $receipt = Get-Content (Join-Path $settings.KeysDir '.paeasy-key-generation.json') -Raw
@@ -48,12 +57,38 @@ Describe 'Protected key generation publication (mocked vendor execution)' {
         { Invoke-PASeasyKeyGeneration $settings } | Should -Throw '*Unmarked or partial*'
         Should -Invoke Invoke-PASeasyKeyNative -Times 0
     }
+    It 'withdraws the intent when PAKeyGen failed and wrote nothing, so Retry generates the keys' {
+        Mock Invoke-PASeasyKeyNative { throw 'SYNTHETIC_NATIVE_FAILURE; private partial state retained' }
+        { Invoke-PASeasyKeyGeneration $settings } | Should -Throw '*wrote no file*Retry is safe*'
+        Test-Path (Join-Path $settings.KeysDir '.paeasy-key-generation.claim.json') | Should -BeFalse
+        @(Get-ChildItem $settings.AutomationRoot -Directory -Filter 'PAKeyGen-attempt-*').Count | Should -Be 0
+        Mock Invoke-PASeasyKeyNative {
+            param($Tool, $Directory, $Option)
+            New-PASeasyVaultDirectory (Join-Path $Directory 'master')
+            foreach ($name in @(Get-PASeasyKeyNames)) { Set-KeyFixtureFile (Join-Path $Directory ('master\' + $name)) ('SYNTHETIC_PRIVATE_' + $name) }
+        }
+        (Invoke-PASeasyKeyGeneration $settings).Changed | Should -BeTrue
+        Test-PASeasyKeyReceipt $settings | Should -BeTrue
+    }
     It 'retains interrupted-generation intent and partial workspace without retrying' {
-        Mock Invoke-PASeasyKeyNative { throw 'SYNTHETIC_NATIVE_FAILURE' }
-        { Invoke-PASeasyKeyGeneration $settings } | Should -Throw
+        Mock Invoke-PASeasyKeyNative {
+            param($Tool, $Directory, $Option)
+            New-PASeasyVaultDirectory (Join-Path $Directory 'master')
+            Set-KeyFixtureFile (Join-Path $Directory 'master\server.key') 'half'
+            throw 'SYNTHETIC_NATIVE_FAILURE'
+        }
+        { Invoke-PASeasyKeyGeneration $settings } | Should -Throw '*SYNTHETIC_NATIVE_FAILURE*'
         Test-Path (Join-Path $settings.KeysDir '.paeasy-key-generation.claim.json') | Should -BeTrue
+        @(Get-ChildItem $settings.AutomationRoot -Directory -Filter 'PAKeyGen-attempt-*').Count | Should -Be 1
         { Invoke-PASeasyKeyGeneration $settings } | Should -Throw '*intent*'
         Should -Invoke Invoke-PASeasyKeyNative -Exactly 1
+    }
+    It 'leaves no intent and no workspace when the tool cannot even print its usage' {
+        Mock Get-PASeasyKeyGenOption { throw (Get-PASeasyKeyStartProblem -1073741515) }
+        { Invoke-PASeasyKeyGeneration $settings } | Should -Throw '*DLL it needs is missing*'
+        Test-Path (Join-Path $settings.KeysDir '.paeasy-key-generation.claim.json') | Should -BeFalse
+        @(Get-ChildItem $settings.AutomationRoot -Directory -Filter 'PAKeyGen-attempt-*').Count | Should -Be 0
+        Should -Invoke Invoke-PASeasyKeyNative -Times 0
     }
     It 'refuses missing native files and never publishes a false receipt' {
         Mock Invoke-PASeasyKeyNative {
@@ -138,6 +173,134 @@ Describe 'Protected key generation publication (mocked vendor execution)' {
         }
         { & $identityCode } | Should -Throw '*SYSTEM*'
         Should -Invoke Invoke-PASeasyKeyNative -Times 0
+    }
+}
+Describe 'Operator keys (use my keys)' {
+    BeforeEach {
+        $fixture = Join-Path $env:SystemDrive ('PAeasyKeyTests-' + [guid]::NewGuid().ToString('N'))
+        New-PASeasyVaultDirectory $fixture
+        $settings = @{KeysDir = (Join-Path $fixture 'keys'); AutomationRoot = (Join-Path $fixture 'automation'); PackagesRoot = (Join-Path $fixture 'packages'); KeySource = 'Operator' }
+        New-PASeasyVaultDirectory $settings.KeysDir
+        New-PASeasyVaultDirectory $settings.AutomationRoot
+        New-PASeasyVaultDirectory $settings.PackagesRoot
+        $staging = Join-Path $settings.PackagesRoot 'OperatorKeys'
+        New-PASeasyVaultDirectory $staging
+        $hashNames = @{ 'server.key' = 'ServerKey'; 'recprv.key' = 'RecPrvKey'; 'recpub.key' = 'RecPubKey'; 'rndbase.dat' = 'RndBase' }
+        $settings.OperatorKeyHashes = @{}
+        foreach ($name in @(Get-PASeasyKeyNames)) {
+            $path = Join-Path $staging $name
+            Set-KeyFixtureFile $path ('SYNTHETIC_OPERATOR_' + $name)
+            $settings.OperatorKeyHashes[$hashNames[$name]] = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash
+        }
+        Mock Assert-PASeasyKeyGeneratorIdentity {}
+        Mock Get-PASeasyKeyTool { throw 'the key generator must not be used with operator keys' }
+        Mock Invoke-PASeasyKeyNative {}
+    }
+    AfterEach { if (Test-Path $fixture) { Remove-Item -LiteralPath $fixture -Recurse -Force } }
+    It 'admits the four uploaded keys with a receipt and never runs PAKeyGen' {
+        $result = Invoke-PASeasyKeyGeneration $settings
+        $result.Changed | Should -BeTrue
+        Test-PASeasyKeyReceipt $settings | Should -BeTrue
+        (Get-Content (Join-Path $settings.KeysDir '.paeasy-key-generation.json') -Raw | ConvertFrom-Json).source | Should -Be 'Operator'
+        [IO.File]::ReadAllText((Join-Path $settings.KeysDir 'recprv.key')) | Should -BeExactly 'SYNTHETIC_OPERATOR_recprv.key'
+        (Invoke-PASeasyKeyGeneration $settings).Changed | Should -BeFalse
+        Should -Invoke Get-PASeasyKeyTool -Times 0
+        Should -Invoke Invoke-PASeasyKeyNative -Times 0
+    }
+    It 'refuses a key that differs from the file chosen on the controller' {
+        $settings.OperatorKeyHashes.RecPubKey = ('0' * 64)
+        { Invoke-PASeasyKeyGeneration $settings } | Should -Throw '*recpub.key differs*'
+        Test-Path (Join-Path $settings.KeysDir '.paeasy-key-generation.json') | Should -BeFalse
+        # Nothing was written, so choosing the right files and retrying works.
+        Test-Path (Join-Path $settings.KeysDir '.paeasy-key-generation.claim.json') | Should -BeFalse
+        @(Get-ChildItem -LiteralPath $settings.KeysDir -File).Count | Should -Be 0
+    }
+    It 'never installs over keys that are already in the Keys folder' {
+        Set-KeyFixtureFile (Join-Path $settings.KeysDir 'server.key') 'EARLIER_KEY'
+        { Invoke-PASeasyKeyGeneration $settings } | Should -Throw '*Unmarked key material exists*'
+        [IO.File]::ReadAllText((Join-Path $settings.KeysDir 'server.key')) | Should -BeExactly 'EARLIER_KEY'
+        Test-Path (Join-Path $settings.KeysDir '.paeasy-key-generation.claim.json') | Should -BeFalse
+    }
+    It 'refuses when a key was not uploaded' {
+        Remove-Item -LiteralPath (Join-Path $staging 'rndbase.dat') -Force
+        { Invoke-PASeasyKeyGeneration $settings } | Should -Throw '*rndbase.dat was not uploaded*'
+    }
+}
+Describe 'PAKeyGen package extraction' {
+    BeforeEach {
+        $fixture = Join-Path $env:SystemDrive ('PAeasyKeyToolTests-' + [guid]::NewGuid().ToString('N'))
+        New-PASeasyVaultDirectory $fixture
+        $settings = @{PackagesRoot = (Join-Path $fixture 'packages') }
+        New-PASeasyVaultDirectory $settings.PackagesRoot
+        $zip = Join-Path $settings.PackagesRoot 'PAKeyGen-Rls.zip'
+        Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+        function Set-ToolZip([string]$Body) {
+            if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
+            Set-KeyFixtureFile $zip ''
+            $stream = [IO.File]::Open($zip, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+            $archive = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Create)
+            try {
+                foreach ($name in @('PAKeyGen.exe', 'libssl-3-x64.dll')) {
+                    $writer = [IO.StreamWriter]::new($archive.CreateEntry($name).Open())
+                    try { $writer.Write($Body + $name) } finally { $writer.Dispose() }
+                }
+            } finally {
+                $archive.Dispose()
+                $stream.Dispose()
+            }
+        }
+    }
+    AfterEach { if (Test-Path $fixture) { Remove-Item -LiteralPath $fixture -Recurse -Force } }
+    It 'extracts the package and replaces the extraction of an earlier package that was changed for a retry' {
+        Set-ToolZip 'FIRST '
+        $tool = Get-PASeasyKeyTool $settings
+        [IO.File]::ReadAllText($tool) | Should -BeExactly 'FIRST PAKeyGen.exe'
+        Set-ToolZip 'SECOND '
+        $tool = Get-PASeasyKeyTool $settings
+        [IO.File]::ReadAllText($tool) | Should -BeExactly 'SECOND PAKeyGen.exe'
+        Test-PASeasyVaultExtractedMedia $settings 'PAKeyGen' | Should -BeTrue
+    }
+}
+Describe 'PAKeyGen option probe (mock process, no executable launched)' {
+    BeforeEach {
+        $fixture = Join-Path $env:SystemDrive ('PAeasyKeyOptionTests-' + [guid]::NewGuid().ToString('N'))
+        New-PASeasyVaultDirectory $fixture
+        $script:UsageExit = 1
+        $script:UsageText = ''
+        Mock Start-Process {
+            param($RedirectStandardOutput, $RedirectStandardError)
+            [IO.File]::WriteAllText($RedirectStandardOutput, $script:UsageText)
+            [IO.File]::WriteAllText($RedirectStandardError, '')
+            $p = [pscustomobject]@{ExitCode = $script:UsageExit; HasExited = $true; Handle = [IntPtr]::new(1) }
+            foreach ($name in @('Kill', 'Dispose')) { $p | Add-Member ScriptMethod $name {} }
+            $p | Add-Member ScriptMethod WaitForExit { param($ms) $true }
+            $p
+        }
+    }
+    AfterEach { if (Test-Path $fixture) { Remove-Item -LiteralPath $fixture -Recurse -Force } }
+    It 'reads /l from a 15.2 usage text' {
+        $script:UsageText = "PAKEYGEN Version 15.2`r`nUsage: PAKeyGen [/l | /h <HSM>] [/p] ..."
+        Get-PASeasyKeyGenOption 'C:\not-executed.exe' $fixture | Should -BeExactly '/l'
+    }
+    It 'reads /d from an older usage text' {
+        $script:UsageText = "PAKEYGEN Version 15.0`r`nUsage: PAKeyGen [/d | /h <HSM>] [/p] ..."
+        Get-PASeasyKeyGenOption 'C:\not-executed.exe' $fixture | Should -BeExactly '/d'
+    }
+    It 'explains a missing DLL in plain words' {
+        $script:UsageExit = -1073741515
+        { Get-PASeasyKeyGenOption 'C:\not-executed.exe' $fixture } | Should -Throw '*0xC0000135*DLL it needs is missing*'
+    }
+    It 'reads the option whatever its case' {
+        $script:UsageText = 'PAKEYGEN Usage: PAKeyGen [ /L | /h <HSM>]'
+        Get-PASeasyKeyGenOption 'C:\not-executed.exe' $fixture | Should -BeExactly '/l'
+    }
+    It 'refuses a build whose usage names no single option' {
+        $script:UsageText = 'PAKEYGEN Version 99 Usage: PAKeyGen [/x | /h]'
+        { Get-PASeasyKeyGenOption 'C:\not-executed.exe' $fixture } | Should -Throw '*no single option*'
+    }
+    It 'rejects an option other than /d or /l before starting anything' {
+        { Invoke-PASeasyKeyNative 'C:\not-executed.exe' $fixture '/x' } | Should -Throw
+        Should -Invoke Start-Process -Times 0
     }
 }
 Describe 'Native keygen exit and output classification (mock process, no executable launched)' {

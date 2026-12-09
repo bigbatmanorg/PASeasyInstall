@@ -803,7 +803,8 @@ function Invoke-PASVaultSequence {
         -ControllerIP ([string]$Config.controllerAddress) -PrimaryUser ([string]$winHost.user) `
         -DRUser $(if ($drHost) { [string]$drHost.user }else { 'Administrator' }) -MediaPath ([string]$Config.mediaRoot) -MediaOverrides $Config.media `
         -InstallerName ([string](Get-PASValue (Get-PASValue $Config 'options' @{}) 'installerName' '')) `
-        -InstallerCompany ([string](Get-PASValue (Get-PASValue $Config 'options' @{}) 'installerCompany' ''))
+        -InstallerCompany ([string](Get-PASValue (Get-PASValue $Config 'options' @{}) 'installerCompany' '')) `
+        -KeysFolder ([string](Get-PASValue $Config.vault 'keysFolder' ''))
     $profile = Resolve-PASMediaProfile -Profile $profile -ComponentPackages (Get-PASComponentPackagePaths $Config)
     $inventoryPath = Join-Path $Run.Directory 'vault-inventory.psd1'
     if (-not(Test-Path $inventoryPath)) {

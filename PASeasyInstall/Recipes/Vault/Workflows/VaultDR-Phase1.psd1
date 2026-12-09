@@ -11,7 +11,6 @@
         @{Id='upload-server';Kind='Transfer';Source=@{ConfigRef='Values.Media.ServerZip'};Destination='C:\Cyberark\packages\Server-Rls.zip';TimeoutSeconds=3600}
         @{Id='upload-dr';Kind='Transfer';Source=@{ConfigRef='Values.Media.DisasterRecoveryZip'};Destination='C:\Cyberark\packages\Disaster Recovery-Rls.zip'}
         @{Id='upload-license';Kind='Transfer';Source=@{ConfigRef='Values.Media.License'};Destination='C:\Keys\license.xml'}
-        @{Id='upload-public-recovery';Kind='Transfer';Source=@{ConfigRef='Values.Media.PublicRecoveryKey'};Destination='C:\recpub.key'}
         @{Id='upload-vault-template';Kind='Transfer';Source=@{ConfigRef='Values.Media.VaultTemplate'};Destination='C:\Cyberark\Automation\Templates\vault-iss.j2'}
         @{Id='upload-dr-template';Kind='Transfer';Source=@{ConfigRef='Values.Media.DRTemplate'};Destination='C:\Cyberark\Automation\Templates\vaultdr-iss.j2'}
         @{Id='prerequisites';Script='Tasks/Common/Install-Prerequisites.ps1';Mode='Detached';Inputs=@{Settings=@{ConfigRef='Values.Settings'}};Verify='Tasks/Common/Verify-Prerequisites.ps1';TimeoutSeconds=1500}

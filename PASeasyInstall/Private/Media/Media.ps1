@@ -1,7 +1,10 @@
 # The media catalog is intentionally explicit: only known Vault 15 patterns are auto-selected.
 # Never assume an arbitrary ZIP is an installable component based on partial text alone.
 function Get-PASMediaRequirements {
-    [CmdletBinding()] param([ValidateSet('Primary', 'PrimaryAndDR')][string]$Mode = 'PrimaryAndDR')
+    # -KeySource Generate: PAKeyGen makes lab keys (PAKeyGenZip). Operator: the operator's own four key files,
+    # which are only ever taken from the keys folder the operator chose (OverrideOnly: never found by a scan).
+    [CmdletBinding()] param([ValidateSet('Primary', 'PrimaryAndDR')][string]$Mode = 'PrimaryAndDR',
+        [ValidateSet('Generate', 'Operator', 'Any')][string]$KeySource = 'Generate')
     $items = @(
         [pscustomobject]@{
             Key = 'ServerZip'
@@ -36,36 +39,51 @@ function Get-PASMediaRequirements {
             DR = $false
         },
         [pscustomobject]@{
-            Key = 'PublicRecoveryKey'
-            Label = 'Public recovery key'
-            Pattern = '(?i)recpub\.key$'
+            # One ZIP with PAKeyGen.exe and every DLL it loads: the vendor "PA Key Gen" ZIP, or a ZIP the
+            # controller builds from one PAKeyGen folder or from the Vault Ansible Role (Resolve-PASMediaProfile).
+            Key = 'PAKeyGenZip'
+            Label = 'PAKeyGen package (PA Key Gen ZIP)'
+            Pattern = '(?i)^pa ?key ?gen[-_ ]rls[-_ ]v.*\.zip$'
+            Exclude = ''
+            Extension = '.zip'
+            DR = $false
+            KeySource = 'Generate'
+        },
+        [pscustomobject]@{
+            Key = 'OperatorServerKey'
+            Label = 'Operator key server.key'
+            Pattern = ''
             Exclude = ''
             Extension = '.key'
             DR = $false
+            KeySource = 'Operator'
         },
         [pscustomobject]@{
-            Key = 'PAKeyGenExe'
-            Label = 'PAKeyGen executable'
-            Pattern = '(?i)^pakeygen\.exe$'
+            Key = 'OperatorRecPubKey'
+            Label = 'Operator key recpub.key'
+            Pattern = ''
             Exclude = ''
-            Extension = '.exe'
+            Extension = '.key'
             DR = $false
+            KeySource = 'Operator'
         },
         [pscustomobject]@{
-            Key = 'PAKeyGenDll1'
-            Label = 'PAKeyGen crypto DLL 1'
-            Pattern = '(?i)^calibeay32102o\.dll$'
+            Key = 'OperatorRndBase'
+            Label = 'Operator key rndbase.dat'
+            Pattern = ''
             Exclude = ''
-            Extension = '.dll'
+            Extension = '.dat'
             DR = $false
+            KeySource = 'Operator'
         },
         [pscustomobject]@{
-            Key = 'PAKeyGenDll2'
-            Label = 'PAKeyGen crypto DLL 2'
-            Pattern = '(?i)^cassleay32102o\.dll$'
+            Key = 'MasterRecPrvKey'
+            Label = 'Master key recprv.key'
+            Pattern = ''
             Exclude = ''
-            Extension = '.dll'
+            Extension = '.key'
             DR = $false
+            KeySource = 'Operator'
         },
         [pscustomobject]@{
             Key = 'VaultTemplate'
@@ -108,7 +126,130 @@ function Get-PASMediaRequirements {
             DR = $false
         }
     )
-    return @($items | Where-Object { $Mode -eq 'PrimaryAndDR' -or -not $_.DR })
+    $wanted = @($items | Where-Object { $Mode -eq 'PrimaryAndDR' -or -not $_.DR })
+    return @($wanted | Where-Object { $KeySource -eq 'Any' -or -not $_.PSObject.Properties['KeySource'] -or $_.KeySource -eq $KeySource })
+}
+
+function Get-PASMediaReleaseVersion {
+    # 'Server-Rls-v15.2.5.158.zip' -> '15.2'; '' when the name carries no release number.
+    param([string]$Name)
+    $match = [regex]::Match([IO.Path]::GetFileName([string]$Name), '(?i)rls[-_ ]v(\d+)\.(\d+)')
+    if (-not $match.Success) {
+        return ''
+    }
+    return ($match.Groups[1].Value + '.' + $match.Groups[2].Value)
+}
+
+function Get-PASOperatorKeyFiles {
+    # The four key files in a keys folder chosen by the operator, as PAKeyGen writes them: either the folder
+    # itself holds them, or it has 'operator' and 'master' subfolders (server.key, recpub.key and rndbase.dat
+    # from operator, recprv.key from master). A chosen 'operator' folder takes recprv.key from its sibling
+    # 'master'. Returns Key -> path for each file that exists; the caller reports what is missing.
+    param([Parameter(Mandatory)][string]$Folder)
+    $root = [IO.Path]::GetFullPath($Folder)
+    if (-not (Test-Path -LiteralPath $root -PathType Container)) { throw "Keys folder not found: $root" }
+    $operator = $root
+    $master = $root
+    if (Test-Path -LiteralPath (Join-Path $root 'operator') -PathType Container) {
+        $operator = Join-Path $root 'operator'
+        $master = Join-Path $root 'master'
+    } elseif ([IO.Path]::GetFileName($root) -ieq 'operator') {
+        $master = Join-Path ([IO.Path]::GetDirectoryName($root)) 'master'
+    }
+    $found = [ordered]@{}
+    $map = [ordered]@{
+        OperatorServerKey = (Join-Path $operator 'server.key')
+        OperatorRecPubKey = (Join-Path $operator 'recpub.key')
+        OperatorRndBase = (Join-Path $operator 'rndbase.dat')
+        MasterRecPrvKey = (Join-Path $master 'recprv.key')
+    }
+    if (-not (Test-Path -LiteralPath $map.MasterRecPrvKey -PathType Leaf)) {
+        $map.MasterRecPrvKey = Join-Path $root 'recprv.key'
+    }
+    foreach ($key in $map.Keys) {
+        if (Test-Path -LiteralPath $map[$key] -PathType Leaf) {
+            $found[$key] = $map[$key]
+        }
+    }
+    return $found
+}
+
+function New-PASKeyGenPackage {
+    # Builds one PAKeyGen ZIP from loose files (a PAKeyGen folder, or the three files of the Vault Ansible Role),
+    # under the local media cache. Same files -> same ZIP path. Only PAKeyGen.exe, DLLs and openssl.cnf go in.
+    param([Parameter(Mandatory)][hashtable]$Files, [Parameter(Mandatory)][string]$Salt, [string]$DataRoot = (Get-PASDataRoot))
+    if (-not $Files.ContainsKey('PAKeyGen.exe')) { throw 'A PAKeyGen package needs PAKeyGen.exe' }
+    $names = @($Files.Keys | Sort-Object)
+    $identity = $Salt
+    foreach ($name in $names) {
+        $identity += '|' + $name.ToLowerInvariant() + '=' + (Get-FileHash -LiteralPath $Files[$name] -Algorithm SHA256).Hash
+    }
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try { $hash = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($identity)) } finally { $sha.Dispose() }
+    $key = ( -join ($hash[0..9] | ForEach-Object { $_.ToString('x2') }))
+    $directory = Join-Path (Join-Path $DataRoot 'MediaAssets') $key
+    $target = Join-Path $directory 'PAKeyGen-package.zip'
+    if (Test-Path -LiteralPath $target -PathType Leaf) {
+        return $target
+    }
+    if (-not (Test-Path -LiteralPath $directory)) {
+        New-Item -ItemType Directory -Force -Path $directory | Out-Null
+    }
+    Add-Type -AssemblyName System.IO.Compression -ErrorAction SilentlyContinue
+    Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
+    $temp = $target + '.' + [guid]::NewGuid().ToString('N') + '.part'
+    try {
+        $zip = [IO.Compression.ZipFile]::Open($temp, [IO.Compression.ZipArchiveMode]::Create)
+        try {
+            foreach ($name in $names) {
+                [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $Files[$name], $name)
+            }
+        } finally { $zip.Dispose() }
+        try { [IO.File]::Move($temp, $target) }
+        catch [System.IO.IOException] {
+            if (-not (Test-Path -LiteralPath $target -PathType Leaf)) { throw }
+        }
+    } finally {
+        if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Force -ErrorAction SilentlyContinue }
+    }
+    return $target
+}
+
+function Get-PASKeyGenFolderFiles {
+    # The files of one PAKeyGen folder: PAKeyGen.exe and the DLLs and openssl.cnf next to it (not recursive).
+    param([Parameter(Mandatory)][string]$Folder)
+    $files = @{}
+    foreach ($item in @(Get-ChildItem -LiteralPath $Folder -File -ErrorAction Stop | Where-Object { -not $_.Attributes.ToString().Contains('ReparsePoint') })) {
+        if ($item.Name -ieq 'PAKeyGen.exe' -or $item.Extension -ieq '.dll' -or $item.Name -ieq 'openssl.cnf') {
+            $name = $item.Name
+            if ($item.Name -ieq 'PAKeyGen.exe') {
+                $name = 'PAKeyGen.exe'
+            }
+            $files[$name] = $item.FullName
+        }
+    }
+    if (-not $files.ContainsKey('PAKeyGen.exe')) { throw "No PAKeyGen.exe in $Folder" }
+    return $files
+}
+
+function ConvertTo-PASKeyGenPackagePath {
+    # An operator's choice for the PAKeyGen package may be the ZIP, a PAKeyGen.exe or its folder.
+    # Returns the ZIP to upload (built under the media cache for an .exe or a folder).
+    param([Parameter(Mandatory)][string]$Path, [string]$DataRoot = (Get-PASDataRoot))
+    $full = [IO.Path]::GetFullPath($Path)
+    if (Test-Path -LiteralPath $full -PathType Container) {
+        return (New-PASKeyGenPackage -Files (Get-PASKeyGenFolderFiles $full) -Salt 'keygen-folder-v1' -DataRoot $DataRoot)
+    }
+    if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { throw "PAKeyGen package not found: $full" }
+    if ([IO.Path]::GetFileName($full) -ieq 'PAKeyGen.exe') {
+        return (New-PASKeyGenPackage -Files (Get-PASKeyGenFolderFiles ([IO.Path]::GetDirectoryName($full))) -Salt 'keygen-folder-v1' -DataRoot $DataRoot)
+    }
+    if ([IO.Path]::GetExtension($full) -ine '.zip') { throw 'The PAKeyGen package is a ZIP, a PAKeyGen.exe or the folder that holds it' }
+    Add-Type -AssemblyName System.IO.Compression -ErrorAction SilentlyContinue
+    Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
+    $names = @(Get-PASZipEntryNames $full)
+    if (-not @($names | Where-Object { $_ -ieq 'PAKeyGen.exe' }).Count) { throw "The ZIP has no PAKeyGen.exe at its top level: $full" }
+    return $full
 }
 
 function Get-PASMediaFileList {
@@ -124,7 +265,8 @@ function Find-PASMedia {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$Path,
         [ValidateSet('Primary', 'PrimaryAndDR')][string]$Mode = 'PrimaryAndDR',
-        [hashtable]$Overrides = @{})
+        [hashtable]$Overrides = @{},
+        [ValidateSet('Generate', 'Operator')][string]$KeySource = 'Generate')
     $files = @(Get-PASMediaFileList -Path $Path)
     $entries = @()
     foreach ($f in $files) {
@@ -149,7 +291,8 @@ function Find-PASMedia {
         } finally { $zip.Dispose() }
     }
     $results = @()
-    foreach ($r in @(Get-PASMediaRequirements -Mode $Mode)) {
+    $serverVersion = ''
+    foreach ($r in @(Get-PASMediaRequirements -Mode $Mode -KeySource $KeySource)) {
         $selected = $null
         $candidates = @()
         if ($Overrides.ContainsKey($r.Key) -and $Overrides[$r.Key]) {
@@ -157,10 +300,18 @@ function Find-PASMedia {
             if (-not (Test-Path -LiteralPath $selected -PathType Leaf)) { throw "Override for $($r.Key) does not exist: $selected" }
             if ([IO.Path]::GetExtension($selected).ToLowerInvariant() -ne $r.Extension) { throw "Override $($r.Key) has wrong file extension" }
             $candidates = @([pscustomobject]@{Path = $selected; Name = [IO.Path]::GetFileName($selected); IsVirtual = $false })
-        } else {
+        } elseif ($r.Pattern) {
             $candidates = @($entries | Where-Object { $_.Name -match $r.Pattern -and (-not $r.Exclude -or $_.Name -notmatch $r.Exclude) })
             # A basename with a generic filename is not an unambiguous install-media match.
             if ($candidates.Count -eq 1 -and -not $candidates[0].IsVirtual) { $selected = $candidates[0].Path }
+            # Several PAKeyGen ZIPs (for example 15.0 and 15.2): the one of the Vault server's release.
+            if (-not $selected -and $r.Key -eq 'PAKeyGenZip' -and $serverVersion) {
+                $same = @($candidates | Where-Object { -not $_.IsVirtual -and (Get-PASMediaReleaseVersion $_.Name) -eq $serverVersion })
+                if ($same.Count -eq 1) { $selected = $same[0].Path }
+            }
+        }
+        if ($r.Key -eq 'ServerZip' -and $selected) {
+            $serverVersion = Get-PASMediaReleaseVersion $selected
         }
         $status = 'Missing'
         if ($selected) { $status = 'Ready' }
@@ -175,12 +326,13 @@ function Find-PASMedia {
 
 function Test-PASWantedMediaName {
     # True for a basename that a Vault deployment can use: a required artifact, a Vault Ansible
-    # Role package (PAKeyGen/templates/VC2013) or a key archive (only recpub.key is ever taken from it).
+    # Role package (templates/VC2013, and PAKeyGen when there is no PA Key Gen ZIP). Key files are never wanted:
+    # the operator's keys are only taken from the keys folder they choose.
     param([string]$Name)
     if (-not $Name) { return $false }
-    if ($Name -match '(?i)vault.?ansible.?role.*\.zip$' -or $Name -match '(?i)^keys?([-_ ].*)?\.zip$') { return $true }
-    foreach ($r in @(Get-PASMediaRequirements -Mode PrimaryAndDR)) {
-        if ($Name -match $r.Pattern -and (-not $r.Exclude -or $Name -notmatch $r.Exclude)) { return $true }
+    if ($Name -match '(?i)vault.?ansible.?role.*\.zip$') { return $true }
+    foreach ($r in @(Get-PASMediaRequirements -Mode PrimaryAndDR -KeySource Any)) {
+        if ($r.Pattern -and $Name -match $r.Pattern -and (-not $r.Exclude -or $Name -notmatch $r.Exclude)) { return $true }
     }
     return $false
 }
@@ -216,7 +368,8 @@ function Resolve-PASMediaPath {
     $file = Get-Item -LiteralPath $source
     # 'selective-v2': only Vault-relevant entries are written (not PSM/CPM/... payloads).
     $sourceHash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash
-    $identity = 'selective-v3|' + $source + '|' + $sourceHash
+    # v4: the PA Key Gen ZIP is wanted too.
+    $identity = 'selective-v4|' + $source + '|' + $sourceHash
     $sha = [Security.Cryptography.SHA256]::Create()
     try { $hash = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($identity)) }finally { $sha.Dispose() }
     $key = ( -join ($hash[0..9] | ForEach-Object { $_.ToString('x2') }))
@@ -303,10 +456,13 @@ function Get-PASComponentPackagePaths {
 
 function Resolve-PASMediaProfile {
     # Resolves media that is not visible as loose files, without ever guessing between differing candidates:
-    #  1. a nested distribution bundle (ZIP of ZIPs) supplies missing Server/DR/PACLI packages;
-    #  2. a licensed Vault Ansible Role ZIP supplies PAKeyGen, its DLLs, VC++ 2013 x86 and the ISS templates;
-    #  2b. a CPM, PVWA or PSM package supplies the VC++ 2015-2022 runtimes when they are not there as files;
-    #  3. a key archive supplies recpub.key ONLY (private keys are never read or extracted) when every copy is identical.
+    #  0. the operator's keys folder (Operator key source) gives the four key files; a PAKeyGen choice that is
+    #     an .exe or a folder becomes one PAKeyGen ZIP;
+    #  1. a nested distribution bundle (ZIP of ZIPs) supplies missing Server/DR/PACLI/PA Key Gen packages;
+    #  2. PAKeyGen without a PA Key Gen ZIP: one loose PAKeyGen folder, else the Vault Ansible Role's PAKeyGen,
+    #     each made into one ZIP with every file next to PAKeyGen.exe (never an .exe with another package's DLLs);
+    #     the role also supplies VC++ 2013 x86 and the ISS templates;
+    #  2b. a CPM, PVWA or PSM package supplies the VC++ 2015-2022 runtimes when they are not there as files.
     # Explicit operator overrides always win and are never replaced.
     [CmdletBinding()]
     param([Parameter(Mandatory)]$Profile, [string]$DataRoot = (Get-PASDataRoot),
@@ -315,15 +471,30 @@ function Resolve-PASMediaProfile {
     Add-Type -AssemblyName System.IO.Compression -ErrorAction SilentlyContinue
     Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
     if ($null -eq $Profile.MediaOverrides) { $Profile.MediaOverrides = @{} }
+    $keySource = Get-PASProfileKeySource $Profile
     $Profile.MediaPath = Resolve-PASMediaPath -SourcePath $Profile.MediaPath -DataRoot $DataRoot
-    $current = @(Find-PASMedia -Path $Profile.MediaPath -Mode $Profile.Mode -Overrides $Profile.MediaOverrides)
+
+    # 0. Keys folder and a PAKeyGen chosen as .exe or folder.
+    if ($keySource -eq 'Operator') {
+        $keyFiles = Get-PASOperatorKeyFiles -Folder ([string]$Profile.KeysFolder)
+        foreach ($key in $keyFiles.Keys) {
+            if (-not $Profile.MediaOverrides[$key]) { $Profile.MediaOverrides[$key] = $keyFiles[$key] }
+        }
+    }
+    if ($keySource -eq 'Operator') {
+        # Own keys: no key generator is uploaded, so a PAKeyGen choice is not used (nor checked).
+        $Profile.MediaOverrides.Remove('PAKeyGenZip')
+    } elseif ($Profile.MediaOverrides['PAKeyGenZip']) {
+        $Profile.MediaOverrides['PAKeyGenZip'] = ConvertTo-PASKeyGenPackagePath -Path ([string]$Profile.MediaOverrides['PAKeyGenZip']) -DataRoot $DataRoot
+    }
+    $current = @(Find-PASMedia -Path $Profile.MediaPath -Mode $Profile.Mode -Overrides $Profile.MediaOverrides -KeySource $keySource)
     $zips = @(Get-ChildItem -LiteralPath $Profile.MediaPath -Recurse -File -Filter '*.zip' -ErrorAction Stop |
             Where-Object { -not $_.Attributes.ToString().Contains('ReparsePoint') })
 
     # 1. Nested distribution bundle: only for packages with no loose candidate at all (never to break a tie).
-    $packages = @($current | Where-Object { $_.Status -eq 'Missing' -and $_.Key -in @('ServerZip', 'DisasterRecoveryZip', 'PACLIZip') })
+    $packages = @($current | Where-Object { $_.Status -eq 'Missing' -and $_.Key -in @('ServerZip', 'DisasterRecoveryZip', 'PACLIZip', 'PAKeyGenZip') })
     if ($packages.Count) {
-        $reqs = @(Get-PASMediaRequirements -Mode $Profile.Mode)
+        $reqs = @(Get-PASMediaRequirements -Mode $Profile.Mode -KeySource $keySource)
         $bundles = @($zips | Where-Object {
                 $names = @(Get-PASZipEntryNames $_.FullName | ForEach-Object { ($_ -split '/')[-1] })
                 $hit = $false
@@ -335,7 +506,7 @@ function Resolve-PASMediaProfile {
                 $hit })
         if ($bundles.Count -eq 1) {
             $expanded = Resolve-PASMediaPath -SourcePath $bundles[0].FullName -DataRoot $DataRoot
-            $inner = @(Find-PASMedia -Path $expanded -Mode $Profile.Mode)
+            $inner = @(Find-PASMedia -Path $expanded -Mode $Profile.Mode -KeySource $keySource)
             foreach ($m in $packages) {
                 $row = @($inner | Where-Object { $_.Key -eq $m.Key -and $_.Status -eq 'Ready' })
                 if ($row.Count -eq 1) { $Profile.MediaOverrides[$m.Key] = $row[0].Path }
@@ -343,10 +514,26 @@ function Resolve-PASMediaProfile {
             $zips += @(Get-ChildItem -LiteralPath $expanded -Recurse -File -Filter '*.zip')
         }
         # More than one bundle: leave Missing; the operator chooses with an explicit override.
-        $current = @(Find-PASMedia -Path $Profile.MediaPath -Mode $Profile.Mode -Overrides $Profile.MediaOverrides)
+        $current = @(Find-PASMedia -Path $Profile.MediaPath -Mode $Profile.Mode -Overrides $Profile.MediaOverrides -KeySource $keySource)
     }
 
-    # 2. Vault Ansible Role assets.
+    # 2. PAKeyGen from one loose PAKeyGen folder (for example an unpacked PA Key Gen ZIP).
+    $keyGenMissing = @($current | Where-Object { $_.Key -eq 'PAKeyGenZip' -and $_.Status -eq 'Missing' }).Count -gt 0
+    if ($keyGenMissing) {
+        $folders = @(Get-ChildItem -LiteralPath $Profile.MediaPath -Recurse -File -Filter 'PAKeyGen.exe' -ErrorAction Stop |
+                Where-Object { -not $_.Attributes.ToString().Contains('ReparsePoint') } | ForEach-Object { $_.DirectoryName } | Select-Object -Unique)
+        $built = @($folders | ForEach-Object { New-PASKeyGenPackage -Files (Get-PASKeyGenFolderFiles $_) -Salt 'keygen-folder-v1' -DataRoot $DataRoot } | Select-Object -Unique)
+        if ($built.Count -eq 1) {
+            $Profile.MediaOverrides['PAKeyGenZip'] = $built[0]
+            $keyGenMissing = $false
+        }
+        if ($built.Count -gt 1) {
+            # Different PAKeyGen folders: the operator chooses one.
+            $keyGenMissing = $false
+        }
+    }
+
+    # 2. Vault Ansible Role assets (templates, VC++ 2013 x86, and its PAKeyGen as the last choice).
     $map = [ordered]@{
         VaultTemplate = @{Suffix = 'templates/vault-iss.j2'; Relative = 'templates/vault-iss.j2' }
         DRTemplate = @{Suffix = 'templates/vaultdr-iss.j2'; Relative = 'templates/vaultdr-iss.j2' }
@@ -362,7 +549,7 @@ function Resolve-PASMediaProfile {
         VC2013x86 = @{Suffix = 'files/InstallationAutomation/Binaries/vcredist_x86.exe'; Relative = 'vcredist_x86.exe' }
     }
     $needed = @($current | Where-Object { $_.Status -ne 'Ready' -and $map.Contains($_.Key) -and -not $Profile.MediaOverrides[$_.Key] })
-    if ($needed.Count) {
+    if ($needed.Count -or $keyGenMissing) {
         $roles = @($zips | Where-Object {
                 $names = @(Get-PASZipEntryNames $_.FullName)
                 @($names | Where-Object { $_.EndsWith($map.VaultTemplate.Suffix, [StringComparison]::OrdinalIgnoreCase) }).Count -eq 1 -and
@@ -395,6 +582,10 @@ function Resolve-PASMediaProfile {
             foreach ($r in $needed) {
                 $path = Join-Path $dest $map[$r.Key].Relative
                 if (Test-Path -LiteralPath $path) { $Profile.MediaOverrides[$r.Key] = $path }
+            }
+            if ($keyGenMissing) {
+                # The role's PAKeyGen with exactly its own two DLLs.
+                $Profile.MediaOverrides['PAKeyGenZip'] = New-PASKeyGenPackage -Files (Get-PASKeyGenFolderFiles (Join-Path $dest 'PAKeyGen')) -Salt 'keygen-role-v1' -DataRoot $DataRoot
             }
         }
     }
@@ -450,38 +641,6 @@ function Resolve-PASMediaProfile {
                 $zip.Dispose()
             }
         }
-    }
-
-    # 3. Public recovery key from a key archive. Only entries named exactly recpub.key are opened.
-    $pub = @($current | Where-Object { $_.Key -eq 'PublicRecoveryKey' -and $_.Status -eq 'Missing' })
-    if ($pub.Count -and -not $Profile.MediaOverrides['PublicRecoveryKey']) {
-        $copies = @()
-        foreach ($z in $zips) {
-            if (-not (@(Get-PASZipEntryNames $z.FullName) | Where-Object { ($_ -split '/')[-1] -ieq 'recpub.key' })) { continue }
-            $zip = [IO.Compression.ZipFile]::OpenRead($z.FullName)
-            try {
-                foreach ($e in @($zip.Entries | Where-Object { $_.Name -ieq 'recpub.key' })) {
-                    if ($e.Length -gt 65536) { continue }
-                    $ms = New-Object IO.MemoryStream
-                    $s = $e.Open()
-                    try { $s.CopyTo($ms) } finally { $s.Dispose() }
-                    $bytes = $ms.ToArray()
-                    $h = [Security.Cryptography.SHA256]::Create()
-                    try { $hash = [BitConverter]::ToString($h.ComputeHash($bytes)) } finally { $h.Dispose() }
-                    $copies += [pscustomobject]@{Hash = $hash; Bytes = $bytes; Source = $z.FullName }
-                }
-            } finally { $zip.Dispose() }
-        }
-        $distinct = @($copies | Group-Object Hash)
-        if ($distinct.Count -eq 1) {
-            $first = $copies[0]
-            $dest = Join-Path (Join-Path $DataRoot 'MediaAssets') (Get-PASCacheKey (Get-Item -LiteralPath $first.Source) 'recpub-v1')
-            if (-not(Test-Path -LiteralPath $dest)) { New-Item -ItemType Directory -Force -Path $dest | Out-Null }
-            $to = Join-Path $dest 'recpub.key'
-            if (-not (Test-Path -LiteralPath $to)) { [IO.File]::WriteAllBytes($to, $first.Bytes) }
-            $Profile.MediaOverrides['PublicRecoveryKey'] = $to
-        }
-        # Differing recpub.key copies: left Missing; the operator must map the intended key explicitly.
     }
     return $Profile
 }

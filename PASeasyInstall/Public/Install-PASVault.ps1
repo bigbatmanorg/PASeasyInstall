@@ -7,9 +7,9 @@ function Install-PASVault {
     on a second server in the same run and replication is verified. A DR Vault can only be installed
     together with a new Primary Vault: adding DR to a Vault that already exists is not supported.
 
-    The installer media (Vault server, PACLI, for DR the Disaster Recovery package, license, recovery
-    public key, VC++ runtimes) is looked up in -MediaPath by file name. Get-PASMediaInventory shows what
-    is recognised there.
+    The installer media (Vault server, PACLI, PA Key Gen, for DR the Disaster Recovery package, license,
+    VC++ runtimes) is looked up in -MediaPath by file name. Get-PASMediaInventory shows what is recognised
+    there. The Vault keys are generated with PAKeyGen (lab keys), unless -KeysFolder gives your own keys.
 
     The command validates everything first and asks for confirmation. Only then it asks for what you
     did not pass: the Windows account of each server and the Vault passwords. With -WhatIf nothing is
@@ -26,7 +26,7 @@ function Install-PASVault {
     IP address or DNS name of the server that becomes the DR Vault. Leave it out for a Primary only.
     .PARAMETER MediaPath
     Folder that holds the CyberArk Vault installer media: the full bundle ZIP, or the Server, PACLI,
-    Disaster Recovery and "Vault Ansible Role" ZIPs, with license.xml, recpub.key and the VC++ runtimes.
+    Disaster Recovery, "PA Key Gen" and "Vault Ansible Role" ZIPs, with license.xml and the VC++ runtimes.
     .PARAMETER ControllerAddress
     IPv4 address of this controller as the Vault servers see it. The hardened Vault firewall is opened
     for it. Default: the local address that routes to -ComputerName.
@@ -54,9 +54,12 @@ function Install-PASVault {
     Only the Lab profile was tested; Secure is not qualified.
     .PARAMETER LicenseFile
     Vault license (.xml). Default: the license found in -MediaPath.
+    .PARAMETER KeysFolder
+    Install the Vault with your own keys instead of generated lab keys: the folder with server.key,
+    recpub.key and rndbase.dat (operator keys) and recprv.key (master key), or a folder with operator and
+    master subfolders as PAKeyGen writes them. The files are uploaded to C:\Keys on the Vault server.
     .PARAMETER RecoveryPublicKey
-    Recovery public key file (recpub.key), or the folder that contains it. Default: the key found in
-    -MediaPath.
+    No longer used: a recpub.key alone never reached the Vault. Use -KeysFolder for your own keys.
     .PARAMETER Wait
     Shows the progress until the run ends and returns the final run (see Wait-PASRun).
     .PARAMETER PlanOnly
@@ -107,6 +110,8 @@ function Install-PASVault {
 
         [string]$LicenseFile = '',
 
+        [string]$KeysFolder = '',
+
         [string]$RecoveryPublicKey = '',
 
         [switch]$Wait,
@@ -142,14 +147,10 @@ function Install-PASVault {
         $media['License'] = (Resolve-Path -LiteralPath $LicenseFile).ProviderPath
     }
     if ($RecoveryPublicKey) {
-        $keyFile = $RecoveryPublicKey
-        if (Test-Path -LiteralPath $keyFile -PathType Container) {
-            $keyFile = Join-Path $keyFile 'recpub.key'
-        }
-        if (-not (Test-Path -LiteralPath $keyFile -PathType Leaf)) {
-            throw "Recovery public key not found: $keyFile. Pass the recpub.key file or the folder that contains it. Never pass the private recovery key."
-        }
-        $media['RecoveryKey'] = (Resolve-Path -LiteralPath $keyFile).ProviderPath
+        Write-Warning '-RecoveryPublicKey is no longer used: a recpub.key alone never reached the Vault. The Vault keys are generated with PAKeyGen; pass -KeysFolder to install with your own keys.'
+    }
+    if ($KeysFolder -and -not (Test-Path -LiteralPath $KeysFolder -PathType Container)) {
+        throw "Keys folder not found: $KeysFolder. Pass the folder with server.key, recpub.key, rndbase.dat and recprv.key, or with operator and master subfolders."
     }
 
     $vaultMode = 'Primary'
@@ -165,6 +166,7 @@ function Install-PASVault {
         Username = $user
         Media = $media
         SecurityProfile = $SecurityProfile
+        KeysFolder = $KeysFolder
     }
     if (-not $configuration.mediaRoot) {
         # No Vault package was recognised by name: let the Vault media check search the folder itself.

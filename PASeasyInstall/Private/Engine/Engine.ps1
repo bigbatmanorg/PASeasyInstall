@@ -171,6 +171,17 @@ function Invoke-PASRemoteLock {
     if ($Release) { return $message }
     return $true
 }
+function Test-PASOptionalTransferUnused {
+    # True for an upload marked Optional whose source this configuration leaves empty (for example the PAKeyGen
+    # package when the operator brings their own keys). Which sources may be empty is decided when the inventory
+    # is written (Export-PASInventory refuses a configuration that lacks a file it needs).
+    param($Step, $Plan, [hashtable]$Secrets, [hashtable]$Outputs, [hashtable]$Runtime)
+    if (-not [bool](Get-PASValue $Step 'Optional' $false)) {
+        return $false
+    }
+    $source = [string](Resolve-PASValue $Step.Source $Plan.Inventory $Secrets $Outputs $Runtime)
+    return (-not $source.Trim())
+}
 function Test-PASStepCompleted {
     # Read-only revalidation of a checkpointed step before it is trusted on resume.
     param(
@@ -217,6 +228,9 @@ function Test-PASStepCompleted {
         return 'reboot evidence recorded (boot identifier changed)'
     }
     if ($Kind -eq 'Transfer') {
+        if (Test-PASOptionalTransferUnused $Step $Plan $Secrets $Outputs $Runtime) {
+            return 'optional upload not used by this configuration'
+        }
         $guard = [string](Get-PASValue $Step 'BeforeTransfer' '')
         if ($guard) {
             $guardInputs = $Inputs.Clone()
@@ -585,7 +599,14 @@ function Invoke-PASWorkflow {
                 $acknowledged = $true
             }
             try {
-                if (-not $reconciled) {
+                if (-not $reconciled -and
+                    $kind -eq 'Transfer' -and
+                    (Test-PASOptionalTransferUnused $step $plan $Secrets $outputs $runtimeValues)) {
+                    $current.status = 'Skipped'
+                    $current.verified = $true
+                    Add-PASEvent $context 'TaskSkipped' $id 'optional upload not used by this configuration (no file chosen for it)'
+                }
+                if (-not $reconciled -and $current.status -ne 'Skipped') {
                     $probe = [string](Get-PASValue $step 'Probe' '')
                     if ($probe) {
                         $pstatus = Get-PASCheck $plan $Credentials $probe $inputs 'Satisfied' $scope

@@ -47,7 +47,9 @@ Describe 'Composed Vault media folder' {
     It 'uses the media folder, not a parent shared with another media tree' {
         $c = New-Config @((Join-Path $script:top 'install_media'), (Join-Path $script:top 'keys/recpub.key'))
         [IO.Path]::GetFullPath([string]$c.mediaRoot) | Should -Be ([IO.Path]::GetFullPath((Join-Path $script:top 'install_media')))
-        $c.media.PublicRecoveryKey | Should -Match 'recpub\.key$'
+        # A recpub.key alone is no Vault media: keys are generated, or come from a chosen keys folder.
+        $c.media.Contains('PublicRecoveryKey') | Should -BeFalse
+        $c.vault.keySource | Should -Be 'Generate'
     }
 
     It 'refuses with a clear message when the media folder itself holds two runtimes' {

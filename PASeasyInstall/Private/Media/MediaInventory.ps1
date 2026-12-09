@@ -14,6 +14,8 @@ $script:PASMediaRules = @(
     @{C = 'PACLI'; R = '(?i)^pacli-rls-v' }
     @{C = 'DR'; R = '(?i)^disaster recovery-rls-v' }
     @{C = 'KeyGen'; R = '(?i)^pa key gen-rls-v' }
+    # An unpacked PA Key Gen folder (its DLLs are taken from next to it; never a lone PAKeyGen.exe from a ZIP).
+    @{C = 'KeyGen'; R = '(?i)^pakeygen\.exe$' }
     @{C = 'PVWA'; R = '(?i)^(password vault web access|pvwa)-rls-v' }
     @{C = 'CPM'; R = '(?i)^(central policy manager|cpm)-rls-v' }
     @{C = 'PSM'; R = '(?i)^(privileged session manager|psm)-rls-v' }
@@ -21,11 +23,10 @@ $script:PASMediaRules = @(
     @{C = 'HTML5GW'; R = '(?i)^html5 gateway-rls-' }
     @{C = 'PTA'; R = '(?i)^pta-installer-rls-' }
     @{C = 'License'; R = '(?i)licen[cs]e.*\.xml$' }
-    @{C = 'RecoveryKey'; R = '(?i)^recpub\.key$' }
     # Needed by the Vault install, found by the backend in the media folder; not a selectable installer.
     @{C = 'Prerequisite'; R = '(?i)^(vc_redist\.(x86|x64)|vcredist_x86(_2013)?)\.exe$' }
 )
-$script:PASMediaInstallable = @('Vault', 'PACLI', 'DR', 'KeyGen', 'PVWA', 'CPM', 'PSM', 'PSMP', 'HTML5GW', 'PTA', 'License', 'RecoveryKey')
+$script:PASMediaInstallable = @('Vault', 'PACLI', 'DR', 'KeyGen', 'PVWA', 'CPM', 'PSM', 'PSMP', 'HTML5GW', 'PTA', 'License')
 
 function Get-PASMediaClassification {
     param([string]$Name)
@@ -127,6 +128,10 @@ function Get-PASZipMedia {
             foreach ($entry in $zip.Entries) {
                 if (-not $entry.Name) { continue }   # directory entry
                 $kind = Get-PASMediaClassification $entry.Name
+                # PAKeyGen.exe alone, out of a ZIP, would lose the DLLs it needs: only a PA Key Gen ZIP counts there.
+                if ($kind -eq 'KeyGen' -and $entry.Name -ieq 'PAKeyGen.exe') {
+                    continue
+                }
                 if ($kind -in $script:PASMediaInstallable) {
                     $damaged = Test-PASMediaDamaged -Path $Path -Name $entry.Name -Entry $entry
                     [void]$found.Add((New-PASMediaItem -Path $Path -Entry $entry.FullName -Component $kind -Name $entry.Name -Container 'Bundle' -Damaged $damaged))

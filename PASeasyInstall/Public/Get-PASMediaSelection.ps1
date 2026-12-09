@@ -4,7 +4,7 @@ function Get-PASMediaSelection {
     Picks one installer per component from the output of Get-PASMediaInventory.
     .DESCRIPTION
     Returns a hashtable @{ <Component> = <inventory item> } with one entry for each of Vault, PACLI, DR,
-    KeyGen, PVWA, CPM, PSM, PSMP, HTML5GW, PTA, License and RecoveryKey that was found. It is the form the -Media
+    KeyGen, PVWA, CPM, PSM, PSMP, HTML5GW, PTA and License that was found. It is the form the -Media
     parameter of New-PASLabConfiguration expects.
 
     Per component the highest version wins. PSMP prefers the Ubuntu 24 package, then RHEL 9, then
@@ -82,6 +82,19 @@ function Get-PASMediaSelection {
                 } else {
                     Write-Warning ("The $($group.Name) package '$($bad.Name)' ($($bad.Source)) is damaged (not a complete ZIP file) and is not used. Used instead: '$($sorted[0].Name)'.")
                 }
+            }
+        }
+        # PAKeyGen belongs to its Vault release: with several, take the one of the chosen Vault's version.
+        # The release is the first two numbers: Server 15.2.5.158 goes with PA Key Gen 15.2.
+        $release = {
+            param([string]$Version)
+            ($Version -split '\.')[0..1] -join '.'
+        }
+        if ($selection.ContainsKey('Vault') -and $selection.ContainsKey('KeyGen') -and (& $release $selection.KeyGen.Version) -ne (& $release $selection.Vault.Version)) {
+            $vaultRelease = & $release $selection.Vault.Version
+            $same = @($installable | Where-Object { $_.Component -eq 'KeyGen' -and (& $release $_.Version) -eq $vaultRelease -and -not ($_.PSObject.Properties['Damaged'] -and $_.Damaged) })
+            if ($same.Count) {
+                $selection['KeyGen'] = @($same | Sort-Object -Descending -Property @{ Expression = $byPlainFile })[0]
             }
         }
         return $selection

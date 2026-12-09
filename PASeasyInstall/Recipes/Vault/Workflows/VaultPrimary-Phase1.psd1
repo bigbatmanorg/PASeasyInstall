@@ -10,11 +10,12 @@
         @{Id='upload-vc2013-x86';Kind='Transfer';Source=@{ConfigRef='Values.Media.VC2013x86'};Destination='C:\Cyberark\Automation\Prerequisites\vcredist_x86.exe'}
         @{Id='upload-server';Kind='Transfer';Source=@{ConfigRef='Values.Media.ServerZip'};Destination='C:\Cyberark\packages\Server-Rls.zip';TimeoutSeconds=3600}
         @{Id='upload-pacli';Kind='Transfer';Source=@{ConfigRef='Values.Media.PACLIZip'};Destination='C:\Cyberark\packages\PACLI-Rls.zip'}
-        @{Id='upload-keygen-exe';Kind='Transfer';Source=@{ConfigRef='Values.Media.PAKeyGenExe'};Destination='C:\Cyberark\Automation\PAKeyGen\PAKeyGen.exe'}
-        @{Id='upload-keygen-dll1';Kind='Transfer';Source=@{ConfigRef='Values.Media.PAKeyGenDll1'};Destination='C:\Cyberark\Automation\PAKeyGen\calibeay32102o.dll'}
-        @{Id='upload-keygen-dll2';Kind='Transfer';Source=@{ConfigRef='Values.Media.PAKeyGenDll2'};Destination='C:\Cyberark\Automation\PAKeyGen\cassleay32102o.dll'}
+        @{Id='upload-keygen';Kind='Transfer';Optional=$true;Source=@{ConfigRef='Values.Media.PAKeyGenZip'};Destination='C:\Cyberark\packages\PAKeyGen-Rls.zip'}
         @{Id='upload-license';Kind='Transfer';Source=@{ConfigRef='Values.Media.License'};Destination='C:\Keys\license.xml'}
-        @{Id='upload-public-recovery';Kind='Transfer';Source=@{ConfigRef='Values.Media.PublicRecoveryKey'};Destination='C:\recpub.key'}
+        @{Id='upload-operator-server-key';Kind='Transfer';Optional=$true;Source=@{ConfigRef='Values.Media.OperatorServerKey'};Destination='C:\Cyberark\packages\OperatorKeys\server.key'}
+        @{Id='upload-operator-recpub-key';Kind='Transfer';Optional=$true;Source=@{ConfigRef='Values.Media.OperatorRecPubKey'};Destination='C:\Cyberark\packages\OperatorKeys\recpub.key'}
+        @{Id='upload-operator-rndbase';Kind='Transfer';Optional=$true;Source=@{ConfigRef='Values.Media.OperatorRndBase'};Destination='C:\Cyberark\packages\OperatorKeys\rndbase.dat'}
+        @{Id='upload-master-recprv-key';Kind='Transfer';Optional=$true;Source=@{ConfigRef='Values.Media.MasterRecPrvKey'};Destination='C:\Cyberark\packages\OperatorKeys\recprv.key'}
         @{Id='upload-vault-template';Kind='Transfer';Source=@{ConfigRef='Values.Media.VaultTemplate'};Destination='C:\Cyberark\Automation\Templates\vault-iss.j2'}
         @{Id='prerequisites';Script='Tasks/Common/Install-Prerequisites.ps1';Mode='Detached';Inputs=@{Settings=@{ConfigRef='Values.Settings'}};Verify='Tasks/Common/Verify-Prerequisites.ps1';TimeoutSeconds=1500}
         @{Id='extract';Script='Tasks/Common/Expand-Media.ps1';Inputs=@{Settings=@{ConfigRef='Values.Settings'};Components=@('Server','PACLI')};Verify='Tasks/Common/Verify-Media.ps1';TimeoutSeconds=1800}
