@@ -74,8 +74,9 @@ foreach ($type in @('Vault', 'DR', 'PVWA', 'CPM', 'PSM', 'PSMP', 'HTML5GW', 'PTA
 
 $window = [Windows.Markup.XamlReader]::Parse([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Window.xaml')))
 $ui = @{}
-foreach ($name in @('Shell', 'Main', 'TopBar', 'NavHome', 'BrandIcon', 'BrandText', 'Steps', 'OptAdvanced', 'SimBadge', 'SimText', 'Notice', 'NoticeIcon', 'NoticeText',
-        'Bar', 'BtnBack', 'BtnNext', 'NextBusy', 'NextText', 'NextArrow', 'BarText', 'Page', 'PageHost',
+foreach ($name in @('Shell', 'Main', 'Nav', 'NavToggle', 'NavHome', 'BrandIcon', 'BrandText', 'NavItems', 'NavActions', 'NavAdvanced', 'NavAdvancedIcon',
+        'OptAdvanced', 'SimBadge', 'SimText', 'Content', 'TopBar', 'PageTitle', 'PageLead', 'HeadExtra', 'HeadActions', 'StatusBar',
+        'Notice', 'NoticeIcon', 'NoticeText', 'Bar', 'BtnBack', 'BackText', 'BtnNext', 'NextBusy', 'NextText', 'NextArrow', 'BarText', 'Page', 'PageHost',
         'Overlay', 'DialogTitle', 'DialogText', 'DialogFields', 'DialogHint', 'DialogNo', 'DialogYes')) {
     $ui[$name] = $window.FindName($name)
 }
@@ -153,12 +154,17 @@ function Set-PASUINotice {
 }
 
 function Show-PASUIScreen {
-    # Draws one screen completely: the step line, the page and the bottom bar.
+    # Draws one screen completely: the navigation, the page header, the page and the status bar.
     param([string]$Screen)
     $changed = ([string]$S.Screen -ne $Screen)
     $S.Screen = $Screen
     $R.Clear()
     $ui.PageHost.Children.Clear()
+    $ui.HeadActions.Children.Clear()
+    $ui.HeadExtra.Content = $null
+    $ui.PageLead.Text = ''
+    $script:PASUIPageFill = $false
+    $script:PASUILastWide = Test-PASUIWide
     switch ($Screen) {
         'home' { Add-PASUIHomePage $ui.PageHost }
         'media' { Add-PASUIMediaPage $ui.PageHost }
@@ -167,16 +173,20 @@ function Show-PASUIScreen {
         'review' { Add-PASUIReviewPage $ui.PageHost }
         'run' { Add-PASUIRunPage $ui.PageHost }
     }
-    Show-PASUISteps
-    Show-PASUIBar
-    # The Advanced switch is shown only on a page that has something more to show.
-    $ui.OptAdvanced.IsChecked = [bool]$S.Advanced
-    if (Test-PASUIAdvancedApplies $S) {
-        $ui.OptAdvanced.Visibility = 'Visible'
-    } else {
-        $ui.OptAdvanced.Visibility = 'Collapsed'
+    # A page that fills the window gives its last part the height that is left, and that part scrolls on its
+    # own; any other page (or a narrow window) scrolls as a whole.
+    $fill = ($script:PASUIPageFill -and $script:PASUILastWide)
+    foreach ($part in $ui.PageHost.Children) {
+        [Windows.Controls.DockPanel]::SetDock($part, 'Top')
     }
-    $null = Update-PASUITopBarFit
+    $ui.PageHost.LastChildFill = $fill
+    if ($fill) {
+        $ui.Page.VerticalScrollBarVisibility = 'Disabled'
+    } else {
+        $ui.Page.VerticalScrollBarVisibility = 'Auto'
+    }
+    Show-PASUINav
+    Show-PASUIBar
     if ($changed) {
         $ui.Page.ScrollToHome()
     }
@@ -1275,6 +1285,7 @@ function Show-PASUIHome {
         if ($S.Screen -eq 'home') {
             Show-PASUIRunList
         }
+        Show-PASUINav
     } -OnFailed {
         param($failure)
         $S.RunsLoading = $false
@@ -1292,9 +1303,15 @@ function Invoke-PASUIClick {
     # A button was pressed: $Id is its id.
     param([string]$Id)
     switch -Regex ($Id) {
-        '^nav-home$' {
+        '^nav-(home|installations)$' {
             Set-PASUINotice
             Show-PASUIHome
+            return
+        }
+        '^nav-toggle$' {
+            # Only the icons, or the icons with their names. A narrow window shows only the icons either way.
+            $S.NavCollapsed = -not $S.NavCollapsed
+            Show-PASUINav
             return
         }
         '^act-new$' {
@@ -1707,6 +1724,8 @@ function Set-PASUIToggle {
 }
 
 $ui.NavHome.Add_Click({ Invoke-PASUISafe { Invoke-PASUIClick 'nav-home' } })
+$ui.NavToggle.Add_Click({ Invoke-PASUISafe { Invoke-PASUIClick 'nav-toggle' } })
+$ui.NavToggle.Tag = 'nav-toggle'
 $ui.BtnBack.Add_Click({ Invoke-PASUISafe { Invoke-PASUIClick 'act-back' } })
 $ui.BtnNext.Add_Click({ Invoke-PASUISafe { Invoke-PASUIClick 'act-next' } })
 $ui.DialogYes.Add_Click({ Invoke-PASUISafe { Invoke-PASUIClick 'dlg-yes' } })
@@ -1725,11 +1744,30 @@ $advancedChanged = {
 }
 $ui.OptAdvanced.Add_Checked($advancedChanged)
 $ui.OptAdvanced.Add_Unchecked($advancedChanged)
-# A narrower or wider window: the top bar shortens or lengthens its parts to fit.
-$ui.TopBar.Add_SizeChanged({
+# A narrower or wider window: the navigation shows only its icons below a width, and a page that has columns
+# draws them one under the other below another (the page is drawn again when it crosses that width).
+$script:PASUILastCompact = $false
+$window.Add_SizeChanged({
+        param($sender, $eventArgs)
+        if (-not $eventArgs.WidthChanged) {
+            return
+        }
+        $compact = Test-PASUINavCompact
+        if ($compact -ne $script:PASUILastCompact) {
+            $script:PASUILastCompact = $compact
+            Invoke-PASUISafe { Show-PASUINav }
+        }
+    })
+$ui.Content.Add_SizeChanged({
         param($sender, $eventArgs)
         if ($eventArgs.WidthChanged) {
-            $null = Update-PASUITopBarFit
+            Invoke-PASUISafe { $null = Update-PASUIHeadFit }
+        }
+    })
+$ui.Page.Add_SizeChanged({
+        param($sender, $eventArgs)
+        if ($eventArgs.WidthChanged -and (Test-PASUIWide) -ne $script:PASUILastWide -and $ui.Overlay.Visibility -ne 'Visible') {
+            Invoke-PASUISafe { Show-PASUIScreen ([string]$S.Screen) }
         }
     })
 

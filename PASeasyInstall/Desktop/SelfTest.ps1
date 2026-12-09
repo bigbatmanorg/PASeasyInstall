@@ -40,7 +40,8 @@
 #                    opened again, so the accounts dialog is walked too
 #   log              file that receives the PASS / FAIL lines as well
 #   snapshots        folder that receives every screen as a PNG file
-#   width, height    size of the window for the walk (default: the size of Window.xaml)
+#   width, height    size of the window for the walk (default: the size of Window.xaml, 1280 x 800; a walk
+#                    never runs maximized)
 #   controller       the address of this computer shown in the Advanced view (default: the real one)
 #   hideBadge        true: the Simulation badge is not drawn (screenshots for the documentation)
 #   midShotSeconds   wait this long on the installation page, then keep the screen as 6-run-midway
@@ -72,7 +73,7 @@ function Get-PASUITestRegion {
     # A part of the window by name: view (the page), notice, dialog, or a part of the page (see $R).
     param([string]$Name)
     switch ($Name) {
-        'view' { return $ui.PageHost }
+        'view' { return $ui.Content }
         'notice' { return $ui.Notice }
         'dialog' { return $ui.Overlay }
         'bar' { return $ui.Bar }
@@ -241,6 +242,9 @@ function Invoke-PASUISelfTest {
         if ($script:PASUITest.Snapshots -and -not (Test-Path -LiteralPath $script:PASUITest.Snapshots)) {
             $null = New-Item -ItemType Directory -Path $script:PASUITest.Snapshots -Force
         }
+        # A walk has a fixed size, so that its screens look the same on every display: the size of
+        # Window.xaml (1280 x 800) unless the scenario gives one.
+        $window.WindowState = 'Normal'
         if ($scenario.PSObject.Properties['width']) {
             $window.Width = [double]$scenario.width
         }
@@ -282,7 +286,7 @@ function Invoke-PASUITestWalk {
     $advanced = ($Scenario.PSObject.Properties['advanced'] -and [bool]$Scenario.advanced)
 
     Assert-PASUIShown 'view' 'Build a CyberArk PAM lab' 'start page'
-    Assert-PASUITest ($ui.OptAdvanced.Visibility -ne 'Visible') 'no Advanced switch on the start page'
+    Assert-PASUITest ($ui.NavAdvanced.Visibility -ne 'Visible') 'no Advanced switch on the start page'
     Assert-PASUITest (($ui.SimBadge.Visibility -eq 'Visible') -eq ([string]$S.Backend -eq 'Mock')) 'the Simulation badge is shown only with the simulated installer'
     Save-PASUISnapshot '1-start'
     if ($Scenario.PSObject.Properties['openRun']) {
@@ -292,7 +296,7 @@ function Invoke-PASUITestWalk {
         Assert-PASUIShown 'RunStatus' 'The lab is installed' 'an earlier installation opens from the list'
         Invoke-PASUITestClick 'act-health'
         Submit-PASUITestAccounts $password
-        Assert-PASUIShown 'RunStatus' 'Healthy\.' 'lab check'
+        Assert-PASUIShown 'RunHealth' 'Healthy\.' 'lab check'
         Save-PASUISnapshot '8-lab-checked'
         return
     }
@@ -432,7 +436,9 @@ function Invoke-PASUITestWalk {
 
     Invoke-PASUITestClick 'act-next'
     Assert-PASUIShown 'view' 'Which servers' 'servers step'
-    Assert-PASUIShown 'view' 'Save the lab file' 'the Servers step offers to save the entries'
+    # Saving is always in the navigation (only its icon in a narrow window), and in the page header when there is room.
+    $save = Find-PASUIControl $ui.NavActions 'act-save'
+    Assert-PASUITest ($save -and $save.IsEnabled -and $save.IsVisible) 'the Servers step offers to save the entries'
     Invoke-PASUITestClick 'act-next'
     Assert-PASUIShown 'ServersIssues' 'Enter the (address|password)' 'missing entries are listed'
     if ($advanced) {
@@ -579,10 +585,9 @@ function Invoke-PASUITestWalk {
     Assert-PASUITest ($R['RunLog'].Children.Count -gt 0) 'the activity log opens'
     Save-PASUISnapshot '6-run-installing'
     if ($advanced) {
-        # The PowerShell commands of this installation stand above the activity log, where they are noticed.
-        $pageParts = $R['RunAdvanced'].Parent.Children
-        $logCard = $R['RunLog'].Parent.Parent
-        Assert-PASUITest ($pageParts.IndexOf($R['RunAdvanced']) -ge 0 -and $pageParts.IndexOf($R['RunAdvanced']) -lt $pageParts.IndexOf($logCard)) 'the commands of this installation stand above the activity log'
+        # The PowerShell commands of this installation stand under the servers, next to the activity log.
+        $column = $R['RunAdvanced'].Parent.Children
+        Assert-PASUITest ($column.IndexOf($R['RunComps'].Parent.Parent.Parent) -ge 0 -and $column.IndexOf($R['RunAdvanced']) -gt $column.IndexOf($R['RunComps'].Parent.Parent.Parent)) 'the commands of this installation stand under the servers'
         Assert-PASUIShown 'RunAdvanced' 'Resume-PASRun' 'the advanced view shows how to continue the installation from PowerShell'
         Save-PASUISnapshot '6-run-commands' -Region 'RunAdvanced'
         $ui.Page.ScrollToTop()
@@ -667,7 +672,7 @@ function Invoke-PASUITestWalk {
         Assert-PASUITest $false 'the accounts dialog is shown when the window forgot the accounts'
     }
     Submit-PASUITestAccounts $password
-    Assert-PASUIShown 'RunStatus' 'Healthy\.' 'lab check'
+    Assert-PASUIShown 'RunHealth' 'Healthy\.' 'lab check'
     Save-PASUISnapshot '8-lab-checked'
     if ($advanced) {
         Assert-PASUIShown 'RunAdvanced' 'Resume-PASRun' 'the advanced view shows the commands of this installation'

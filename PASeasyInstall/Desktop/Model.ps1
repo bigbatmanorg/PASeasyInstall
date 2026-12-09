@@ -75,6 +75,11 @@ function New-PASUIState {
         Screen = 'home'
         Advanced = $false
         Notice = $null
+        # The navigation: only its icons (chosen with its button); a lab is being prepared (its steps are listed);
+        # the furthest of its steps that was reached (0 media ... 3 review).
+        NavCollapsed = $false
+        LabStarted = $false
+        StepReached = 0
 
         # Work that is under way in the background: the list of installations, the media scan.
         RunsLoading = $false

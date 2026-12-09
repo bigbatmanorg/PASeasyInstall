@@ -105,8 +105,8 @@ function New-PASUIBox {
     $box.BorderBrush = Get-PASUIBrush $tone.Line
     $box.BorderThickness = '1'
     $box.CornerRadius = '10'
-    $box.Padding = '16,14'
-    $box.Margin = '0,0,0,14'
+    $box.Padding = '14,10'
+    $box.Margin = '0,0,0,12'
     $dock = New-Object Windows.Controls.DockPanel
     $icon = New-PASUIToneIcon $Kind 18
     $icon.Margin = '0,1,12,0'

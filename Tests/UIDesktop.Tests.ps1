@@ -58,8 +58,9 @@ BeforeAll {
         Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml
         $script:window = [Windows.Markup.XamlReader]::Parse([IO.File]::ReadAllText((Join-Path $uiRoot 'Window.xaml')))
         $script:ui = @{}
-        foreach ($name in @('Shell', 'Main', 'TopBar', 'BrandText', 'SimBadge', 'SimText', 'Steps', 'OptAdvanced', 'Notice', 'NoticeIcon', 'NoticeText', 'Bar', 'BtnBack', 'BtnNext',
-                'NextBusy', 'NextText', 'NextArrow', 'BarText', 'Page', 'PageHost')) {
+        foreach ($name in @('Shell', 'Main', 'Nav', 'NavToggle', 'NavHome', 'BrandIcon', 'BrandText', 'NavItems', 'NavActions', 'NavAdvanced', 'NavAdvancedIcon',
+                'OptAdvanced', 'SimBadge', 'SimText', 'Content', 'TopBar', 'PageTitle', 'PageLead', 'HeadExtra', 'HeadActions', 'StatusBar',
+                'Notice', 'NoticeIcon', 'NoticeText', 'Bar', 'BtnBack', 'BackText', 'BtnNext', 'NextBusy', 'NextText', 'NextArrow', 'BarText', 'Page', 'PageHost')) {
             $script:ui[$name] = $script:window.FindName($name)
         }
         $script:R = @{}
@@ -75,6 +76,9 @@ BeforeAll {
         $script:S = $State
         $State.Screen = $Screen
         $script:R.Clear()
+        $script:ui.HeadActions.Children.Clear()
+        $script:ui.HeadExtra.Content = $null
+        $script:ui.PageLead.Text = ''
         $panel = New-Object Windows.Controls.StackPanel
         switch ($Screen) {
             'home' { Add-PASUIHomePage $panel }
@@ -84,12 +88,14 @@ BeforeAll {
             'review' { Add-PASUIReviewPage $panel }
             'run' { Add-PASUIRunPage $panel }
         }
-        return [pscustomobject]@{ Panel = $panel; Text = (Get-PASUIShownText $panel) }
+        # The page header (title, line under it, its buttons) belongs to the screen as well.
+        $text = (Get-PASUIShownText $script:ui.Bar) + ' ' + (Get-PASUIShownText $panel)
+        return [pscustomobject]@{ Panel = $panel; Text = $text }
     }
     function Test-PageControl {
-        # Is there a control with this id on the page?
+        # Is there a control with this id on the page or in its header?
         param($Page, [string]$Id)
-        return [bool](Find-PASUIControl $Page.Panel $Id)
+        return ([bool](Find-PASUIControl $Page.Panel $Id) -or [bool](Find-PASUIControl $script:ui.Bar $Id))
     }
 }
 AfterAll {
@@ -659,6 +665,13 @@ Describe 'Desktop screens' {
         $page.Text | Should -Match 'Vault media file is Missing'
         Test-PageControl $page 'act-install' | Should -BeFalse
     }
+    It 'shows no notes of the plan check on the review page, only what must be corrected' {
+        $state = New-PASUIState
+        $state.Check = @{ Valid = $true; Issues = @(); Warnings = @('Existing Vault configured; no new primary Vault will be installed') }
+        $page = Get-TestPage $state 'review'
+        $page.Text | Should -Not -Match 'Existing Vault configured'
+        $page.Text | Should -Not -Match 'shortcut'
+    }
     It 'keeps advanced settings out of the simple view' {
         $state = New-PASUIState
         Set-PASUIPreset $state 'standard'
@@ -666,52 +679,60 @@ Describe 'Desktop screens' {
         $state.Advanced = $true
         Test-PageControl (Get-TestPage $state 'servers') 'f-controller' | Should -BeTrue
     }
-    It 'shows the step line only inside the four steps' {
+    It 'lists the four steps in the navigation once a lab is started, and lets only the reached ones be pressed' {
         $script:S = New-PASUIState
-        Show-PASUISteps
-        $script:ui.Steps.Children.Count | Should -Be 0
+        Show-PASUINav
+        @($script:ui.NavItems.Children | Where-Object { [string]$_.Uid -like 'step-*' }).Count | Should -Be 0
+        (Find-PASUIControl $script:ui.NavItems 'nav-installations') | Should -Not -BeNullOrEmpty
         $script:S.Screen = 'servers'
-        Show-PASUISteps
-        $steps = @($script:ui.Steps.Children | Where-Object { $_ -is [Windows.Controls.Button] })
-        ($steps | ForEach-Object { [string]$_.Tag }) -join ',' | Should -Be 'step-media,step-lab,step-servers,step-review'
-        # Finished steps can be pressed; the current one and the ones ahead cannot.
-        ($steps | ForEach-Object { [string]$_.IsEnabled }) -join ',' | Should -Be 'True,True,False,False'
+        Show-PASUINav
+        $steps = @($script:ui.NavItems.Children | Where-Object { [string]$_.Uid -like 'step-*' })
+        ($steps | ForEach-Object { [string]$_.Uid }) -join ',' | Should -Be 'step-media,step-lab,step-servers,step-review'
+        # The steps reached so far can be pressed; the ones ahead cannot.
+        ($steps | ForEach-Object { [string]$_.IsEnabled }) -join ',' | Should -Be 'True,True,True,False'
+        (Find-PASUIControl $script:ui.NavActions 'act-save').IsEnabled | Should -BeTrue
     }
-    It 'keeps the Simulation badge and the Advanced switch in a narrow window and shortens the step line instead' {
+    It 'shows only the icons of the navigation when it is collapsed, with the names as tooltips' {
+        $script:S = New-PASUIState
+        $script:S.Screen = 'lab'
+        $script:S.NavCollapsed = $true
+        try {
+            Show-PASUINav
+            $script:ui.Nav.Width | Should -Be 56
+            $lab = Find-PASUIControl $script:ui.NavItems 'step-lab'
+            [string]$lab.ToolTip | Should -Match 'Lab'
+            $script:S.NavCollapsed = $false
+            Show-PASUINav
+            $script:ui.Nav.Width | Should -Be 232
+        } finally {
+            $script:S.NavCollapsed = $false
+        }
+    }
+    It 'keeps the page header inside the window at a laptop, a small and the smallest width' {
         $script:S = New-PASUIState
         $script:S.Screen = 'servers'
-        Show-PASUISteps
-        $script:ui.SimBadge.Visibility = 'Visible'
-        $script:ui.OptAdvanced.Visibility = 'Visible'
-        $bar = $script:ui.TopBar
-        $levels = @{}
-        try {
-            foreach ($width in @(900, 600, 520)) {
-                # Lay the shell out at this width twice: once to fit the bar, once with what the fit changed.
-                for ($pass = 0; $pass -lt 2; $pass++) {
-                    $script:ui.Shell.Measure((New-Object Windows.Size($width, 660)))
-                    $script:ui.Shell.Arrange((New-Object Windows.Rect(0, 0, $width, 660)))
-                    $levels[$width] = Update-PASUITopBarFit
-                }
-                foreach ($part in @($script:ui.SimBadge, $script:ui.OptAdvanced)) {
-                    $part.ActualWidth | Should -BeGreaterThan 0 -Because "at $width the badge and the switch are shown"
-                    $left = $part.TransformToAncestor($bar).Transform((New-Object Windows.Point(0, 0))).X
-                    ($left + $part.ActualWidth) | Should -BeLessOrEqual ($bar.ActualWidth + 0.5) -Because "at $width nothing is pushed out of the bar"
-                }
+        $null = Get-TestPage $script:S 'servers'
+        Show-PASUIBar
+        foreach ($width in @(1280, 900, 520)) {
+            $script:S.NavCollapsed = ($width -lt 1100)
+            Show-PASUINav
+            # Lay the shell out at this width twice: once to fit the header, once with what the fit changed.
+            for ($pass = 0; $pass -lt 2; $pass++) {
+                $script:ui.Shell.Measure((New-Object Windows.Size($width, 660)))
+                $script:ui.Shell.Arrange((New-Object Windows.Rect(0, 0, $width, 660)))
+                $narrow = Update-PASUIHeadFit
+                $script:ui.Shell.UpdateLayout()
             }
-            $levels[900] | Should -Be 0
-            $levels[600] | Should -BeGreaterThan 0
-            $levels[520] | Should -BeGreaterOrEqual $levels[600]
-            # The current step keeps its label longest.
-            $labels = @($script:ui.Steps.Children | Where-Object { $_ -is [Windows.Controls.Button] } | ForEach-Object { $_.Content.Children[1] })
-            $script:ui.Shell.Measure((New-Object Windows.Size(600, 660)))
-            $script:ui.Shell.Arrange((New-Object Windows.Rect(0, 0, 600, 660)))
-            $null = Update-PASUITopBarFit
-            @($labels | Where-Object { $_.Visibility -eq 'Visible' } | ForEach-Object { $_.Text }) -join ',' | Should -Be 'Servers'
-        } finally {
-            $script:ui.SimBadge.Visibility = 'Collapsed'
-            $script:ui.OptAdvanced.Visibility = 'Collapsed'
+            $narrow | Should -Be ($width -lt 800) -Because "at $width the header drops the buttons the navigation has"
+            $bar = $script:ui.Bar
+            foreach ($part in @($script:ui.BtnNext, $script:ui.PageTitle)) {
+                $part.ActualWidth | Should -BeGreaterThan 0 -Because "at $width the title and Next are shown"
+                $left = $part.TransformToAncestor($bar).Transform((New-Object Windows.Point(0, 0))).X
+                $left | Should -BeGreaterOrEqual 0 -Because "at $width nothing is pushed out of the header"
+                ($left + $part.ActualWidth) | Should -BeLessOrEqual ($bar.ActualWidth + 0.5) -Because "at $width $($part.Name) ($($part.ActualWidth) wide, Content $($script:ui.Content.ActualWidth)) is not pushed out of the header"
+            }
         }
+        $script:S.NavCollapsed = $false
     }
     It 'says once that finished steps are not repeated when a step failed' {
         $state = New-PASUIState

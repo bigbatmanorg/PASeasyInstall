@@ -29,9 +29,18 @@ Facts that save time:
   script block sees no window variable, only its arguments and the backend commands.
 - Passwords stay in `PasswordBox`es as SecureString; the model only stores `'set'`. Never put a password into `$S`.
 - New code: one statement per line; a file with non-ASCII characters must be UTF-8 **with BOM**.
-- Layout that depends on width: see `Update-PASUITopBarFit` (Views.ps1). After hiding a child, `Measure()` on an
-  ancestor returns the old size until the chain is invalidated (`InvalidateMeasure()` up the visual tree). A Pester
-  test can lay out the never-shown shell itself: `$ui.Shell.Measure(size)` + `$ui.Shell.Arrange(rect)`, twice.
+- The shell (Window.xaml): navigation on the left (`Show-PASUINav`: Installations, the open run, the four `step-*`
+  items, New/Open/Save, the Advanced switch; ids in `Uid`), a page header (`Set-PASUIHead` title, lead, extra, buttons;
+  Back/Next from `Show-PASUIBar`), the page, and a status bar with the notice. A page is built from `New-PASUIPanel`,
+  `New-PASUIColumns` and table rows (`Add-PASUITableRow`); `Set-PASUIPageFill` makes its last part take the height
+  left, so its panels scroll and the page does not.
+- Layout that depends on width: `Test-PASUIWide` (page below 980 px: columns stack, the page scrolls; the screen is
+  drawn again when this flips), `Test-PASUINavCompact` (window below 1100 px or the nav collapsed: icons only),
+  `Update-PASUIHeadFit` (content below 720 px: the header drops what the nav has and shortens Back/Next). A Pester
+  test can lay out the never-shown shell itself: `$ui.Shell.Measure(size)` + `$ui.Shell.Arrange(rect)`, then
+  `$ui.Shell.UpdateLayout()` after changing a child - a second `Measure` with the same size changes nothing.
+- The window only shows what must be corrected (`Issues`) and what failed; the notes of the plan check (`Warnings`)
+  are not shown (owner decision, 2026-12-09).
 
 ## 2. The loop for a small change
 
