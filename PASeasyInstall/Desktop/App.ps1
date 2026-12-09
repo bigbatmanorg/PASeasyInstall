@@ -208,6 +208,7 @@ function Show-PASUIIssues {
     if ($Screen -eq 'servers') {
         $issues = @(Get-PASUIFormIssues)
         Set-PASUIRegion 'ServersIssues' @((New-PASUIIssueBox $issues))
+        $script:PASUIFormIssuesShown = [bool]$issues.Count
         if ($issues.Count) {
             Set-PASUIRegion 'PreflightResult'
             $ui.Page.ScrollToEnd()
@@ -251,6 +252,23 @@ function Test-PASUISecureText {
     } finally {
         [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($pointer)
     }
+}
+
+$script:PASUIFormIssuesShown = $false
+
+function Update-PASUIFormIssues {
+    # While the list of what is missing on the Servers step is shown, an entry that is filled in leaves it at
+    # once: the list never names something that was already corrected. It is not shown before Next is pressed.
+    if (-not $script:PASUIFormIssuesShown -or $S.Screen -ne 'servers') {
+        return
+    }
+    if (-not $R.ContainsKey('ServersIssues') -or -not $R['ServersIssues'].Children.Count) {
+        $script:PASUIFormIssuesShown = $false
+        return
+    }
+    $issues = @(Get-PASUIFormIssues)
+    Set-PASUIRegion 'ServersIssues' @((New-PASUIIssueBox $issues))
+    $script:PASUIFormIssuesShown = [bool]$issues.Count
 }
 
 function Get-PASUIFormIssues {
@@ -904,6 +922,7 @@ function Start-PASUIServerCheck {
         if (-not $S.Check.Valid) {
             Show-PASUIServerCheckPhase ''
             Set-PASUIRegion 'ServersIssues' @((New-PASUIIssueBox @($S.Check.Issues) 'The plan has problems'))
+            $script:PASUIFormIssuesShown = $false
             return
         }
         try {
@@ -1043,6 +1062,11 @@ function Open-PASUIRun {
         param($result)
         $S.Opening = $false
         $S.Run = @($result)[-1]
+        # An installation started in this window is not in the list read by the start page: count it now.
+        $known = @($S.Runs | Where-Object { $_ -and [string]$_.RunId -eq [string]$S.Run.RunId })
+        if ($S.Run -and -not $known.Count) {
+            $S.Runs = @($S.Run) + @($S.Runs | Where-Object { $_ })
+        }
         $S.RunSignature = Get-PASUIRunSignature
         if ($S.Notice -and [string]$S.Notice.Kind -eq 'busy') {
             Set-PASUINotice
@@ -1656,15 +1680,18 @@ function Set-PASUIField {
         }
         '^srv-([a-z0-9]+)-name$' {
             Set-PASUISlotValue $S $Matches[1] 'Name' $Value
+            Update-PASUIFormIssues
             return
         }
         '^srv-([a-z0-9]+)-user$' {
             Set-PASUISlotValue $S $Matches[1] 'User' $Value
+            Update-PASUIFormIssues
             return
         }
         '^srv-([a-z0-9]+)-addr$' {
             Set-PASUISlotValue $S $Matches[1] 'Address' $Value
             $S.Preflight = $null
+            Update-PASUIFormIssues
             return
         }
     }
@@ -1719,6 +1746,7 @@ function Set-PASUIToggle {
         }
         'f-eula' {
             $S.AcceptEula = $Checked
+            Update-PASUIFormIssues
         }
     }
 }

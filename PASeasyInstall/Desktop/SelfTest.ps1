@@ -491,6 +491,11 @@ function Invoke-PASUITestWalk {
         Invoke-PASUITestClick 'f-eula'
         Assert-PASUITest ([bool]$S.AcceptEula) 'the license agreement of the Linux installers is accepted'
     }
+    Assert-PASUITest (-not $R['ServersIssues'].Children.Count) 'the list of missing entries goes away once they are filled in'
+    # The pictures of the filled-in form, before the lab file is saved (its notice names a temporary path).
+    $ui.Page.ScrollToTop()
+    Save-PASUISnapshot '4-servers'
+    Save-PASUISnapshot '4-servers-bottom' -Bottom
     # What "Save the lab file..." does once a file name is chosen: on this step, before any server is checked.
     $labFilePath = Join-Path ([IO.Path]::GetTempPath()) ('pasui-selftest-' + [guid]::NewGuid().ToString('N') + '.json')
     try {
@@ -507,8 +512,6 @@ function Invoke-PASUITestWalk {
         Remove-Item -LiteralPath $labFilePath -ErrorAction SilentlyContinue
     }
     $ui.Page.ScrollToTop()
-    Save-PASUISnapshot '4-servers'
-    Save-PASUISnapshot '4-servers-bottom' -Bottom
     $ui.Page.ScrollToTop()
     $typed = (@($S.Slots.Values | ForEach-Object { [string]$_['Password'] }) + @($S.Secrets.Values | ForEach-Object { [string]$_ })) | Where-Object { $_ -and $_ -ne 'set' }
     Assert-PASUITest (-not @($typed).Count) 'the window keeps no typed password as text'
@@ -659,6 +662,8 @@ function Invoke-PASUITestWalk {
     }
 
     Assert-PASUIShown 'RunStatus' 'The lab is installed' 'run finished'
+    $navText = Get-PASUIShownText $ui.NavItems
+    Assert-PASUITest ($navText -match '\d+ on this computer') 'the navigation counts the installation started in this window'
     Save-PASUISnapshot '7-run-finished'
     if ($Scenario.PSObject.Properties['forgetAccounts'] -and [bool]$Scenario.forgetAccounts) {
         $S.Kept = $null

@@ -252,6 +252,10 @@ function Get-PASUIPasswordBox {
         $box.Add_PasswordChanged({
                 param($sender, $eventArgs)
                 Set-PASUIPasswordMark ([string]$sender.Tag) ([bool]$sender.SecurePassword.Length)
+                # The window (App.ps1) updates the list of what is missing; the tests load no App.ps1.
+                if (Get-Command Update-PASUIFormIssues -CommandType Function -ErrorAction Ignore) {
+                    Update-PASUIFormIssues
+                }
             })
         $PasswordBoxes[$Id] = $box
     }

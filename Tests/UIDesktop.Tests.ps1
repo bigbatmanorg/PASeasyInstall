@@ -678,6 +678,24 @@ Describe 'Desktop screens' {
         Test-PageControl $page 'act-media-pick-folder' | Should -BeTrue
         $page.Text | Should -Match 'not needed: the Vault gets your own keys'
     }
+    It 'puts "Use found" under "Change..." for a part chosen by hand, so the row stays one button wide' {
+        $state = New-PASUIState
+        $null = Add-PASUIMediaSource -State $state -Paths @($media)
+        $state.MediaItems = @(Get-PASMediaInventory -Path @($media))
+        $state.MediaSelection = Get-PASMediaSelection -Inventory $state.MediaItems 3>$null
+        $state.MediaScanned = $true
+        $item = New-PASUIManualMediaItem -Kind 'KeyGen' -Path $media -Items @([pscustomobject]@{ Component = 'KeyGen'; Name = 'PA Key Gen-Rls-v14.2.zip'; Version = '14.2'; Path = $media })
+        Set-PASUIManualMedia -State $state -Kind 'KeyGen' -Item $item
+        $page = Get-TestPage $state 'media'
+        $page.Text | Should -Match 'your choice'
+        $auto = Find-PASUIControl $page.Panel 'act-media-auto-KeyGen'
+        $change = Find-PASUIControl $page.Panel 'act-media-change-KeyGen'
+        $auto | Should -Not -BeNullOrEmpty
+        $change | Should -Not -BeNullOrEmpty
+        $auto.Parent | Should -Be $change.Parent
+        $auto.Parent.Orientation | Should -Be 'Vertical'
+        $auto.Parent.Children.IndexOf($auto) | Should -BeGreaterThan $auto.Parent.Children.IndexOf($change)
+    }
     It 'shows under the folder why Windows cannot read a place in it' {
         $state = New-PASUIState
         $root = 'C:\PAM'

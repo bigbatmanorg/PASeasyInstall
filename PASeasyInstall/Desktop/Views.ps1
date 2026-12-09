@@ -882,13 +882,14 @@ function Show-PASUIMediaResult {
         if ($tip) {
             $where.ToolTip = $tip
         }
+        # One button wide: "Use found" stands under "Change...", so the File and Found in columns keep their room.
         $actions = New-Object Windows.Controls.StackPanel
-        $actions.Orientation = 'Horizontal'
+        $actions.Margin = '0,4,0,4'
         if ([string]$row.Kind -ne 'Prerequisite') {
-            if ($row.Manual) {
-                Add-PASUIChild $actions @((New-PASUIButton ('act-media-auto-' + [string]$row.Kind) 'Use found' 'Small' -Margin '0,0,6,0' -Label ('Use the file that was found for ' + [string]$row.Label)))
-            }
             Add-PASUIChild $actions @((New-PASUIButton ('act-media-change-' + [string]$row.Kind) 'Change...' 'Small' -Margin '0' -Label ('Change the file for ' + [string]$row.Label)))
+            if ($row.Manual) {
+                Add-PASUIChild $actions @((New-PASUIButton ('act-media-auto-' + [string]$row.Kind) 'Use found' 'Small' -Margin '0,4,0,0' -Label ('Use the file that was found for ' + [string]$row.Label)))
+            }
         }
         Add-PASUITableRow $grid $number @($use, $pill, $what, $detail, $where, $actions) -Height 38
         $number++
