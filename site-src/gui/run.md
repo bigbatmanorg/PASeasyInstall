@@ -22,8 +22,9 @@ the start page. The installation itself runs in its own process: close the windo
   Primary Vault to be ready.
 - **Waiting:** the component has not started yet. On a server with two components the second one waits for the
   first.
-- **Activity log:** press it to unfold every event of the installation, the newest first: time, component,
-  step and message. Folded, it shows the number of events and the latest one.
+- **Activity:** every event of the installation, the newest first: time, component, step and message. In a wide
+  window it stands on the right of the servers and is always open; in a narrow one it is under them, and
+  **Activity log** unfolds it. Folded, it shows the number of events and the latest one.
 
 PSM restarts its server several times, PTA restarts its server once after the installation, and a server that
 joins a domain restarts once. That is expected.
@@ -99,10 +100,10 @@ with the browser must resolve the PVWA name (a hosts entry is enough).
 ## Advanced: PowerShell commands and Stop
 
 With **Advanced** on, the card **This installation from PowerShell** shows the commands for this installation,
-with its run id filled in: look at it, list what failed, continue it, stop it, save the logs. The activity log
-is unfolded.
+with its run id filled in: look at it, list what failed, continue it, stop it, save the logs. It stands under
+the servers; the activity log is unfolded.
 
-![The PowerShell commands of an installation, above the activity log](../assets/window/16-run-advanced.png)
+![An installation with Advanced on: the card with its PowerShell commands under the servers](../assets/window/16-run-advanced.png)
 
 While the installation runs, the card also has **Stop the installation**. After you confirm, the window ends the
 installation as `Stop-PASRun -RunId <run id> -Force` does.

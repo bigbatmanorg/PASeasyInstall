@@ -69,15 +69,18 @@ says so when it is not.
 
 ## Advanced
 
-![The Advanced cards of the Servers step](../assets/window/11-servers-advanced.png)
+![The Advanced card of the Servers step, next to the Vault passwords](../assets/window/11-servers-advanced.png)
 
-| Card | What it is for |
+With **Advanced** on, the card **Advanced** stands next to the card **Vault**, and the server check shows every
+single result:
+
+| Entry | What it is for |
 |---|---|
 | (the check result) | After the server check: one line per check and server, with its result. |
-| **Network** | *Address of this computer* as the Vault sees it. The firewall of the hardened Vault is opened for this address only. The window fills in the address it found; change it when this computer has several. |
-| **Who installs** | *User name* and *Company* that the CyberArk installers record. Empty: the CyberArk defaults. |
-| **Hardening** | **Apply the vendor hardening**, on by default. See below. |
-| **PTA** | *Time zone of the Vault server* as a tz database name, for example `Europe/Berlin`. PTA reads the times in the Vault audit with it. Empty: UTC. Only with PTA in the lab. |
+| **Address of this computer** | The address of this computer as the Vault sees it. The firewall of the hardened Vault is opened for this address only. The window fills in the address it found; change it when this computer has several. |
+| **User name**, **Company** | What the CyberArk installers record as who installed them. Empty: the CyberArk defaults. |
+| **Time zone of the Vault server** | A tz database name, for example `Europe/Berlin`. PTA reads the times in the Vault audit with it. Empty: UTC. Only with PTA in the lab. |
+| **Apply the vendor hardening** | On by default. See below. |
 
 ### Installing without hardening
 

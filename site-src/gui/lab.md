@@ -1,9 +1,11 @@
 # Step 2: Lab
 
 *Choose the lab components.* Pick the Vault and set how many of each component to install. There are no
-ready-made labs to choose from: the card **Vault and components** is the only selector.
+ready-made labs to choose from: the cards **Vault** and **Components** are the only selectors. The card **This
+lab needs** on the right lists the servers that follow from your choice, Windows or Linux, and about how long
+the installation takes.
 
-![The Lab step: the Vault choice, the component counters and the server options](../assets/window/06-lab.png)
+![The Lab step: the Vault choice, the component counters, the server options and the servers the lab needs](../assets/window/06-lab.png)
 
 ## The Vault
 

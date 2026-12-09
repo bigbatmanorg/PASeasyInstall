@@ -70,13 +70,14 @@ need.
 
 **1. Media.** Add the folders and files where your CyberArk download, your license and your keys lie. They need
 not be in one place: add one after the other, by typing a path or with **Choose a folder...** and
-**Choose files...**. The window shows what it found and where. Nothing is unpacked, moved or changed.
+**Choose files...**. The window shows what it found and where, one line per part: a check box includes the part
+in the lab, and **Change...** uses another file for it. Nothing is unpacked, moved or changed.
 
 ![Media step: two places were added, and the window lists what it found in them](site-src/assets/window/04-media-sources.png)
 
 **2. Lab.** Choose **New Vault** or **New Vault with DR**, then set with **+** and **−** how many PVWA, CPM,
 PSM, PSM for SSH, HTML5 Gateway and PTA servers you want. CPM can share the PVWA server and the HTML5 Gateway the
-PSM for SSH server. **Advanced** (top right) adds an Active Directory domain, an existing Vault and a few more
+PSM for SSH server. **Advanced** (at the foot of the navigation) adds an Active Directory domain, an existing Vault and a few more
 options.
 
 ![Lab step: the Vault, the component counters and the name of the lab](site-src/assets/window/06-lab.png)
@@ -87,15 +88,15 @@ every server answers and every account can sign in. Nothing is installed yet.
 
 ![Servers step: one line per server](site-src/assets/window/09-servers.png)
 
-**4. Install.** **Install the lab** at the top, then the plan in order and the lab shortcuts it uses. Until you press it and
-confirm, nothing is changed on any server.
+**4. Install.** The plan in order, and next to it a summary of the lab with **Install the lab**. Until you press
+it and confirm, nothing is changed on any server.
 
 ![Install step: what will be installed, on which server, with which installer](site-src/assets/window/12-review.png)
 
 The installation then runs on its own, every server at the same time. You can close the window and open it again
 later. When it has finished, **Check the lab** asks the Vault whether every component is connected:
 
-![A finished lab of nine servers: every component is connected to the Vault](site-src/assets/window/19-lab-check.png)
+![A finished lab of six servers: every component is connected to the Vault](site-src/assets/window/19-lab-check.png)
 
 Then open `https://<computer name of the PVWA server>/PasswordVault` in a browser and sign in as `Administrator`
 with the Vault Administrator password you set. The PVWA certificate of a lab is self-signed, so the browser warns,

@@ -3,13 +3,14 @@
 *Review and install.* Read what will be installed, then press **Install the lab**. Until you press it and
 confirm, nothing is changed on any server.
 
-![The Install step: the plan, the lab shortcuts and the Install button](../assets/window/12-review.png)
+![The Install step: the plan on the left, the summary and the Install button on the right](../assets/window/12-review.png)
 
 ## The plan
 
-The line at the top says roughly how long the installation takes. Right below it is **Install the lab**, so it
-is in view without scrolling, however long the plan is. Below the button, one line per component: its number,
-what it is, on which server (address and name), and which installer file is used.
+The line at the top says roughly how long the installation takes. The card **Plan** on the left has one line
+per component: its number, what it is, on which server (address and name), and which installer file is used.
+The card on the right sums the lab up (name, Vault, number of servers, hardening, domain, time) and holds
+**Install the lab**, so the button is in view however long the plan is.
 
 The numbers are the order of the plan, not a waiting line: the servers are installed at the same time
 ([Servers at the same time](../concepts/parallel.md)).
@@ -18,25 +19,24 @@ If the plan has problems, the page says *The plan has problems. Nothing can be i
 and lists them under **To solve**; there is no Install button then. Go **Back**, correct the entry and come here
 again.
 
-## Lab shortcuts in use
+## Lab shortcuts
 
-What this lab relaxes compared with a production installation, for example self-signed certificates or remote
-desktop to the Vault from this computer. They are fine for a lab and not for production. The box is collapsed:
-its title says how many shortcuts there are, and **Show the list** opens it. Each one is explained
-on [Lab and Secure profiles](../concepts/profiles.md). The window always uses the Lab profile.
+The window always uses the Lab profile: it relaxes a few things compared with a production installation, for
+example self-signed certificates or remote desktop to the Vault from this computer. They are fine for a lab and
+not for production. Each one is explained on [Lab and Secure profiles](../concepts/profiles.md).
 
-If you switched off *Apply the vendor hardening* on the Servers step, a box above **Install the lab** says so:
+If you switched off *Apply the vendor hardening* on the Servers step, an amber box above the summary says so:
 
 ![The warning that the servers will not be hardened](../assets/window/13-review-not-hardened.png)
 
 ## Save the lab file
 
-The card **Keep these entries** has **Save the lab file...**: it writes the lab and its servers as a JSON file,
-without any password. Open it again with **Open a saved lab file** on the start page, with
-`Start-PASeasyInstall -Config <file>`, or install it from the prompt with `Install-PASLab -Path <file>`.
+**Save the lab file...** at the top of the page (and in the navigation on the left) writes the lab and its
+servers as a JSON file, without any password. Open it again with **Open a saved lab file** on the start page,
+with `Start-PASeasyInstall -Config <file>`, or install it from the prompt with `Install-PASLab -Path <file>`.
 
-With **Advanced** on, the card **The same from PowerShell** takes its place: it shows the commands that build the
-same lab from the prompt, with the same save button below them.
+With **Advanced** on, the card **The same from PowerShell** under the summary shows the commands that build the
+same lab from the prompt.
 
 ## Install the lab
 

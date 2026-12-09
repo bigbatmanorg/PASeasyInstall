@@ -18,8 +18,13 @@ the prompt, and with **Advanced** on the Install step shows you how.
 | [4. Install](review.md) | Read the plan and press **Install the lab** |
 | [The installation page](run.md) | Follow the installation, continue it when it stopped, check the lab |
 
-The step line in the top bar shows where you are. Finished steps have a check mark and can be pressed to go
-back to them; **Back** and **Next** are at the bottom of the window.
+The navigation on the left shows where you are. **Installations** opens the start page; below it are the
+installation you have open and the four steps of the lab, each with a short summary (*12 of 12 parts found*,
+*Vault with DR, 6 components*, ...). Finished steps have a check mark and can be pressed to go back to them.
+At its foot are **New lab**, **Open a lab file...**, **Save the lab file...** and the **Advanced** switch. Every
+page has its title, **Back** and **Next** at the top; the line at the bottom of the window says what the next
+press does or what the window is busy with. In a narrow window the navigation shows only its icons; the button
+at its top shows the names again.
 
 Nothing is changed on any server before you press **Install the lab** on step 4 and confirm.
 
@@ -38,11 +43,11 @@ Nothing is changed on any server before you press **Install the lab** on step 4 
 
 ![The start page with installations listed](../assets/window/02-start-with-installations.png)
 
-The name **PASeasyInstall** in the top bar brings you back to this page from anywhere.
+**Installations** in the navigation brings you back to this page from anywhere.
 
 ## The Advanced switch
 
-The switch **Advanced** at the top right shows what most labs never need. It appears only on pages where it
+The switch **Advanced** at the foot of the navigation shows what most labs never need. It appears only on pages where it
 changes something:
 
 | Page | Advanced adds |
@@ -70,7 +75,7 @@ Start-PASeasyInstall -Backend Mock
 ```
 
 The same window with a simulated installer. It contacts no server and installs nothing, and a badge
-**Simulation** in the top bar says so. Some lab names make it misbehave on purpose, so that you can try what
+**Simulation** at the foot of the navigation says so. Some lab names make it misbehave on purpose, so that you can try what
 happens:
 
 - a lab name that contains `unreach`: the server check finds a server that does not answer;

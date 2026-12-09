@@ -52,9 +52,9 @@ Start-PASeasyInstall
 
 From the portable ZIP: double-click `Start-PASeasyInstall.cmd`.
 
-The start page lists **Your installations** (empty the first time). Press **Start a new lab**. The top bar now
-shows the four steps: 1. Media, 2. Lab, 3. Servers, 4. Install. A finished step can be pressed to go back to
-it.
+The start page lists **Your installations** (empty the first time). Press **Start a new lab**. The navigation on
+the left now shows the four steps: 1. Media, 2. Lab, 3. Servers, 4. Install. A finished step can be pressed to go
+back to it.
 
 ![The start page with the buttons Start a new lab and Open a saved lab file](../assets/window/01-start.png)
 
@@ -67,11 +67,11 @@ The window lists every place under **Where the window looks**, with what it foun
 was found**: one line per part (Vault server, PACLI, key generator, PVWA, CPM, PSM, PSMP, license, ...) with
 *found* or *not found*, its version and where it lies, a check box that includes the part in the lab and
 **Change...** to use another file. When every part of the chosen lab is there, it says **Everything the chosen
-lab needs was found.** The card **Vault keys** below it keeps **Generate lab keys** for a first lab.
+lab needs was found.** The card **Vault keys** on the left keeps **Generate lab keys** for a first lab.
 
-![The Media step with several places added and the parts that were found in them](../assets/window/05-media-found.png)
+![The Media step with two places added and the parts that were found in them](../assets/window/04-media-sources.png)
 
-Press **Next: choose the lab**.
+Press **Next: lab**.
 
 ### 2. Lab
 
@@ -82,7 +82,7 @@ lab a name under **Name of the lab**, for example `PamLab`.
 ![The Lab step: the Vault choice, a counter for each component, and the lab name](../assets/window/06-lab.png)
 
 Without **Advanced**, each counter goes up to 2. **New Vault with DR** adds a DR Vault server. An Active
-Directory domain and **Use existing Vault (advanced)** appear when you switch on **Advanced** in the top bar.
+Directory domain and **Use existing Vault (advanced)** appear when you switch on **Advanced** at the foot of the navigation.
 See [2. Lab](../gui/lab.md).
 
 Press **Next: servers**.
@@ -110,7 +110,7 @@ again. When all servers pass, the window moves on by itself.
 ### 4. Install
 
 **Review and install** lists what will be installed, on which server, with which installer, and about how
-many minutes it takes. **Lab shortcuts in use** lists what the Lab profile relaxes on purpose (see
+many minutes it takes. The Lab profile relaxes a few things on purpose (see
 [Made for labs](../lab-first.md)).
 
 ![The Install step: the list of what will be installed and the Install the lab button](../assets/window/12-review.png)

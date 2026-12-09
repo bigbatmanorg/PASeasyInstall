@@ -50,9 +50,11 @@ name, and where it was found (the place you added, and the ZIP it lies inside).
 - **Change...** uses another file for that line: type or paste its path and press **Use this file**, or press
   **Choose a file...** (for the key generator also **Choose a folder...**, for an unpacked PAKeyGen folder).
   The line then says *your choice*. Your choice stays when the window looks through the media again; **Use
-  found** goes back to what the window found.
+  found** under **Change...** goes back to what the window found.
 
-![The table of what was found, with the place of every part](../assets/window/05-media-found.png)
+The table keeps each file name and place to one line; point at it to read it in full.
+
+![What was found, with every part included and another key generator chosen with Change...](../assets/window/05-media-found.png)
 
 The window looks for:
 
@@ -85,11 +87,11 @@ For a new Vault the card **Vault keys** offers two choices:
 
 ## What is still missing
 
-Below the table a box says whether the lab chosen on the next step has everything: *Everything the chosen lab
-needs was found*, or *Not found yet for the lab that is chosen:* with the parts that are missing. Add the
-folder or file that holds them, or leave those parts out of the lab on the next step.
+A box says whether the lab chosen on the next step has everything: *Everything the chosen lab needs was found*,
+or *Not found yet for the lab that is chosen:* with the parts that are missing. Add the folder or file that
+holds them, or leave those parts out of the lab on the next step.
 
-**Next: choose the lab** goes on as soon as at least one CyberArk installer was recognised. The Lab step then
+**Next: lab** goes on as soon as at least one CyberArk installer was recognised. The Lab step then
 does not let you go on with a component that has no installer. **Back** brings you here again.
 
 If nothing is recognised (*No CyberArk installer was recognised*), the usual cause is an unpacked copy: add the
