@@ -724,7 +724,7 @@ function New-PASDomainJoinWorkflow {
 }
 
 function Get-PASVaultMediaStatus {
-    # The files a Vault installation needs besides the installer ZIPs: license, the PAKeyGen package or the
+    # The files a Vault installation needs besides the installer ZIPs: license, the
     # operator's four key files, the response templates and the VC++ runtimes. Returns one row per file (Key, Label, Status, Path).
     # A row whose Status is not 'Ready' blocks the installation. Returns nothing when no Vault is installed.
     param([hashtable]$Configuration)
@@ -739,7 +739,7 @@ function Get-PASVaultMediaStatus {
         -ControllerIP ([string]$Configuration.controllerAddress) -MediaPath ([string]$Configuration.mediaRoot) `
         -MediaOverrides $Configuration.media -KeysFolder ([string](Get-PASValue $Configuration.vault 'keysFolder' ''))
     $profile = Resolve-PASMediaProfile -Profile $profile -ComponentPackages (Get-PASComponentPackagePaths $Configuration)
-    return @(Find-PASMedia -Path $profile.MediaPath -Mode $mode -Overrides $profile.MediaOverrides -KeySource (Get-PASProfileKeySource $profile))
+    return @(Find-PASMedia -Path $profile.MediaPath -Mode $mode -Overrides $profile.MediaOverrides)
 }
 
 function Get-PASFrozenMedia {

@@ -4,10 +4,10 @@ Installs a **standby DR Vault together with a new Primary Vault** and verifies t
 DR Vault to a Vault that exists already is not supported.
 
 ```powershell
-Install-PASVault -ComputerName 192.0.2.11 -DRComputerName 192.0.2.12 -MediaPath D:\CyberArk -SecurityProfile Lab -Wait
+Install-PASVault -ComputerName 192.0.2.11 -DRComputerName 192.0.2.12 -MediaPath D:\CyberArk -KeysFolder D:\VaultKeys -SecurityProfile Lab -Wait
 ```
 
-In a lab configuration: `-VaultMode PrimaryDR -PrimaryAddress ... -DRAddress ...`. In the window: **New Vault with
+In a lab configuration: `-VaultMode PrimaryDR -PrimaryAddress ... -DRAddress ... -KeysFolder ...`. In the window: **New Vault with
 DR** on the Lab step.
 
 ## What it needs

@@ -16,7 +16,7 @@ function Get-PASeasyVaultCanonicalPath {
 function Get-PASeasyVaultWorkspacePaths {
     param([hashtable]$Settings)
     if ([string]$Settings.DataDrive -notmatch '^[A-Za-z]:\\?$') { throw 'Vault DataDrive must be a local drive' }
-    $paths = @($Settings.PackagesRoot, $Settings.AutomationRoot, $Settings.KeysDir, (Join-Path $Settings.AutomationRoot 'PAKeyGen'), (Join-Path $Settings.AutomationRoot 'Templates'), (Join-Path $Settings.AutomationRoot 'Prerequisites'), (Join-Path $Settings.DataDrive 'PrivateArk\StagingArea'))
+    $paths = @($Settings.PackagesRoot, $Settings.AutomationRoot, $Settings.KeysDir, (Join-Path $Settings.AutomationRoot 'Templates'), (Join-Path $Settings.AutomationRoot 'Prerequisites'), (Join-Path $Settings.DataDrive 'PrivateArk\StagingArea'))
     foreach ($path in $paths) {
         $full = Get-PASeasyVaultCanonicalPath ([string]$path)
         $relative = $full.Substring(3)
@@ -157,14 +157,13 @@ function Protect-PASeasyVaultWorkspace {
 }
 function Get-PASeasyVaultArchiveName {
     param([string]$Component)
-    switch -Exact ($Component) { 'Server' { 'Server-Rls.zip' }'Disaster Recovery' { 'Disaster Recovery-Rls.zip' }'PACLI' { 'PACLI-Rls.zip' }'PAKeyGen' { 'PAKeyGen-Rls.zip' }default { throw 'Unknown Vault media component' } }
+    switch -Exact ($Component) { 'Server' { 'Server-Rls.zip' }'Disaster Recovery' { 'Disaster Recovery-Rls.zip' }'PACLI' { 'PACLI-Rls.zip' }default { throw 'Unknown Vault media component' } }
 }
 function Get-PASeasyVaultArchiveExecutable {
     # The program a package must hold at its top level.
     param([string]$Component)
     switch -Exact ($Component) {
         'PACLI' { return 'Pacli.exe' }
-        'PAKeyGen' { return 'PAKeyGen.exe' }
     }
     return 'setup.exe'
 }

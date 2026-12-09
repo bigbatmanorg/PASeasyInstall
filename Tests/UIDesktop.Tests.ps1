@@ -31,7 +31,6 @@ BeforeAll {
     New-TestZip (Join-Path $media 'CorePAS/Vault/Disaster Recovery-Rls-v15.0.zip') @('setup.exe')
     New-TestZip (Join-Path $media 'CorePAS/Password Vault Web Access/Password Vault Web Access-Rls-v15.0.zip') @('x')
     New-TestZip (Join-Path $media 'keys.zip') @('master/recpub.key', 'master/recprv.key')
-    New-TestZip (Join-Path $media 'CorePAS/Vault/PA Key Gen-Rls-v15.0.zip') @('PAKeyGen.exe', 'libssl-3-x64.dll')
     # Bundle: CPM/PSM/PSMP only inside; PVWA also loose (duplicate must be dropped).
     New-TestZip (Join-Path $media 'Privileged Access Manager Self-Hosted_15.0.zip') @(
         'CorePAS/Password Vault Web Access/Password Vault Web Access-Rls-v15.0.zip',
@@ -42,13 +41,19 @@ BeforeAll {
         'CorePAS/Vault/Vault Ansible Role-Rls-v15.0.zip')
     [IO.File]::WriteAllText((Join-Path $media 'license.xml'), '<license/>')
     [IO.File]::WriteAllText((Join-Path $media 'VC_redist.x86.exe'), 'x')
+    # The operator's own Vault keys (synthetic): a new Vault is always installed with them.
+    $script:keys = Join-Path $TestDrive 'VaultKeys'
+    New-Item -ItemType Directory -Path $script:keys -Force | Out-Null
+    foreach ($name in @('server.key', 'recpub.key', 'rndbase.dat', 'recprv.key')) {
+        [IO.File]::WriteAllText((Join-Path $script:keys $name), 'synthetic')
+    }
     $script:inventory = @(Get-PASMediaInventory -Path $media)
     $script:selection = Get-PASMediaSelection -Inventory $script:inventory
     $script:lab = @(@{Type = 'PVWA'; Name = 'PAS-PVWA'; Address = '192.0.2.33' }, @{Type = 'CPM'; Name = 'PAS-CPM'; Address = '192.0.2.34' },
         @{Type = 'PSM'; Name = 'PAS-PSM'; Address = '192.0.2.35' }, @{Type = 'PSMP'; Name = 'PAS-PSMP'; Address = '192.0.2.36' })
     function New-LabConfig([string]$Profile = 'Lab', [switch]$NoEula, [object[]]$Instances = $script:lab) {
         New-PASLabConfiguration -Environment MyPAM -VaultMode PrimaryDR -Instances $Instances -ControllerAddress 198.51.100.250 `
-            -PrimaryAddress 192.0.2.31 -DRAddress 192.0.2.32 -Media $script:selection -SecurityProfile $Profile -AcceptEula:(-not $NoEula)
+            -PrimaryAddress 192.0.2.31 -DRAddress 192.0.2.32 -Media $script:selection -SecurityProfile $Profile -AcceptEula:(-not $NoEula) -KeysFolder $script:keys
     }
     # The screens: the shell of the window is read from Window.xaml but never shown. WPF needs an STA thread,
     # which Windows PowerShell 5.1 has by default.
@@ -192,9 +197,9 @@ Describe 'Media inventory and selection' {
         @($script:inventory | Where-Object { $_.Name -match 'Ansible' }).Count | Should -Be 0
         @(Get-ChildItem (Join-Path $env:PAS_EASY_DATA_ROOT 'MediaCache') -ErrorAction SilentlyContinue).Count | Should -Be 0
     }
-    It 'recommends Ubuntu24 PSMP and the PA Key Gen package, and no key out of a key archive' {
+    It 'recommends Ubuntu24 PSMP, no key generator and no key out of a key archive' {
         $script:selection.PSMP.Variant | Should -Be 'Ubuntu24'
-        $script:selection.KeyGen.Name | Should -Be 'PA Key Gen-Rls-v15.0.zip'
+        $script:selection.ContainsKey('KeyGen') | Should -BeFalse
         $script:selection.ContainsKey('RecoveryKey') | Should -BeFalse
         $script:selection.License.Name | Should -Be 'license.xml'
     }
@@ -218,7 +223,8 @@ Describe 'Deployment composition' {
         $cpm.media | Should -Match 'MediaCache'
         Test-Path -LiteralPath $cpm.media | Should -BeTrue
         $script:c.media.Contains('PublicRecoveryKey') | Should -BeFalse
-        $script:c.media.PAKeyGenZip | Should -Match 'PA Key Gen-Rls-v15\.0\.zip$'
+        $script:c.media.Contains('PAKeyGenZip') | Should -BeFalse
+        $script:c.vault.keysFolder | Should -Be $script:keys
         @(Get-ChildItem (Join-Path $env:PAS_EASY_DATA_ROOT 'MediaCache') -Recurse -File | Where-Object Name -eq 'recpub.key').Count |
             Should -Be 0
         @(Get-ChildItem (Join-Path $env:PAS_EASY_DATA_ROOT 'MediaCache') -Recurse -File | Where-Object Name -eq 'recprv.key').Count |
@@ -536,20 +542,20 @@ Describe 'Desktop model' {
         $auto = Get-PASMediaSelection -Inventory @(Get-PASMediaInventory -Path @($media)) 3>$null
         $state.MediaAuto = $auto
         $state.MediaSelection = Merge-PASUIMediaSelection $state $auto
-        $own = Join-Path $TestDrive 'own-keygen'
+        $own = Join-Path $TestDrive 'own-license'
         New-Item -ItemType Directory $own -Force | Out-Null
-        [IO.File]::WriteAllText((Join-Path $own 'PAKeyGen.exe'), 'synthetic')
-        $item = New-PASUIManualMediaItem -Kind 'KeyGen' -Path $own -Items @(Get-PASMediaInventory -Path @($own))
-        $item.Path | Should -Be (Join-Path $own 'PAKeyGen.exe')
-        Set-PASUIManualMedia -State $state -Kind 'KeyGen' -Item $item
-        $state.MediaSelection.KeyGen.Path | Should -Be $item.Path
+        [IO.File]::WriteAllText((Join-Path $own 'license.xml'), '<license/>')
+        $item = New-PASUIManualMediaItem -Kind 'License' -Path (Join-Path $own 'license.xml') -Items @(Get-PASMediaInventory -Path @($own))
+        $item.Path | Should -Be (Join-Path $own 'license.xml')
+        Set-PASUIManualMedia -State $state -Kind 'License' -Item $item
+        $state.MediaSelection.License.Path | Should -Be $item.Path
         # The next scan chooses on its own again; the hand-chosen file stays on top.
         $state.MediaSelection = Merge-PASUIMediaSelection $state $auto
-        $state.MediaSelection.KeyGen.Path | Should -Be $item.Path
-        (@(Get-PASUIMediaRows $state) | Where-Object Kind -eq 'KeyGen').Manual | Should -BeTrue
-        Get-PASUICommandText $state | Should -Match ([regex]::Escape("`$media['KeyGen'] = '" + $item.Path + "'"))
-        Set-PASUIManualMedia -State $state -Kind 'KeyGen' -Item $null
-        $state.MediaSelection.KeyGen.Name | Should -Be $auto.KeyGen.Name
+        $state.MediaSelection.License.Path | Should -Be $item.Path
+        (@(Get-PASUIMediaRows $state) | Where-Object Kind -eq 'License').Manual | Should -BeTrue
+        Get-PASUICommandText $state | Should -Match ([regex]::Escape("`$media['License'] = '" + $item.Path + "'"))
+        Set-PASUIManualMedia -State $state -Kind 'License' -Item $null
+        $state.MediaSelection.License.Path | Should -Be $auto.License.Path
     }
     It 'uses a file the inventory does not know by name as the user chose it, but never a missing path' {
         $file = Join-Path $TestDrive 'renamed-server.zip'
@@ -559,19 +565,27 @@ Describe 'Desktop model' {
         $item.Path | Should -Be $file
         { New-PASUIManualMediaItem -Kind 'Vault' -Path (Join-Path $TestDrive 'nothing.zip') } | Should -Throw '*Not found*'
     }
-    It 'asks for the keys folder only with own keys, and passes it to the installer command' {
+    It 'blocks a new Vault until the keys folder is given, and passes it to the installer command' {
         $state = New-PASUIState
         $null = Add-PASUIMediaSource -State $state -Paths @($media)
         $state.MediaItems = @(Get-PASMediaInventory -Path @($media))
         $state.MediaScanned = $true
-        @(Get-PASUIInputIssues $state 'media').Count | Should -Be 0
-        $state.KeySource = 'Operator'
-        @(Get-PASUIInputIssues $state 'media') -join ' ' | Should -Match 'folder with your Vault keys'
+        $state.VaultMode | Should -Not -Be 'Existing'
+        @(Get-PASUIInputIssues $state 'media') | Should -Be @('Enter the folder with your Vault keys.')
         $state.KeysFolder = Join-Path $TestDrive 'no-such-keys'
         @(Get-PASUIInputIssues $state 'media') -join ' ' | Should -Match 'does not exist'
-        $state.KeysFolder = $TestDrive
+        $state.KeysFolder = $script:keys
         @(Get-PASUIInputIssues $state 'media').Count | Should -Be 0
-        Get-PASUICommandText $state | Should -Match ([regex]::Escape("-KeysFolder '" + $TestDrive + "'"))
+        Get-PASUICommandText $state | Should -Match ([regex]::Escape("-KeysFolder '" + $script:keys + "'"))
+    }
+    It 'asks for no keys folder when the lab uses an existing Vault' {
+        $state = New-PASUIState
+        $null = Add-PASUIMediaSource -State $state -Paths @($media)
+        $state.MediaItems = @(Get-PASMediaInventory -Path @($media))
+        $state.MediaScanned = $true
+        $state.VaultMode = 'Existing'
+        @(Get-PASUIInputIssues $state 'media').Count | Should -Be 0
+        Get-PASUICommandText $state | Should -Not -Match 'KeysFolder'
     }
     It 'marks an added path that does not exist' {
         $state = New-PASUIState
@@ -579,6 +593,7 @@ Describe 'Desktop model' {
         $null = Add-PASUIMediaSource -State $state -Paths @($gone)
         $state.MediaItems = @(Get-PASMediaInventory -Path @($gone))
         $state.MediaScanned = $true
+        $state.KeysFolder = $script:keys
         @(Get-PASUIMediaSourceRows $state)[0].Missing | Should -BeTrue
         @(Get-PASUIInputIssues $state 'media').Count | Should -Be 1
     }
@@ -624,9 +639,10 @@ Describe 'Desktop model' {
         $state = New-PASUIState
         Set-PASUIPreset $state 'starter'
         $state.MediaPath = 'D:\Media'
+        $state.KeysFolder = 'D:\VaultKeys'
         Get-PASUICommandText $state | Should -Not -Match 'SkipHardening'
         $state.Hardening = $false
-        Get-PASUICommandText $state | Should -Match '-SecurityProfile Lab -SkipHardening'
+        Get-PASUICommandText $state | Should -Match ([regex]::Escape("-SecurityProfile Lab -KeysFolder 'D:\VaultKeys' -SkipHardening"))
     }
     It 'writes the PowerShell equivalent without any password' {
         $state = New-PASUIState
@@ -658,25 +674,27 @@ Describe 'Desktop screens' {
         Test-PageControl $page 'act-health' | Should -BeFalse
         (Get-TestPage $state 'lab').Text | Should -Match 'Choose the lab components'
     }
-    It 'shows a check box and "Change..." for every part of the media, and the keys choice' {
+    It 'shows a check box and "Change..." for every part of the media, and the keys folder box' {
         $state = New-PASUIState
         $null = Add-PASUIMediaSource -State $state -Paths @($media)
         $state.MediaItems = @(Get-PASMediaInventory -Path @($media))
         $state.MediaSelection = Get-PASMediaSelection -Inventory $state.MediaItems 3>$null
         $state.MediaScanned = $true
         $page = Get-TestPage $state 'media'
-        foreach ($id in @('media-all', 'media-use-Vault', 'media-use-PVWA', 'act-media-change-KeyGen', 'act-media-change-License', 'keys-Generate', 'keys-Operator')) {
+        foreach ($id in @('media-all', 'media-use-Vault', 'media-use-PVWA', 'act-media-change-License', 'f-keysfolder', 'act-keys-browse')) {
             Test-PageControl $page $id | Should -BeTrue
         }
-        Test-PageControl $page 'media-use-PACLI' | Should -BeFalse
-        Test-PageControl $page 'f-keysfolder' | Should -BeFalse
-        $state.KeySource = 'Operator'
-        $state.MediaEditing = 'KeyGen'
+        foreach ($id in @('media-use-PACLI', 'act-media-change-KeyGen', 'keys-Generate', 'keys-Operator')) {
+            Test-PageControl $page $id | Should -BeFalse
+        }
+        $page.Text | Should -Not -Match 'PAKeyGen|PA Key Gen|Key generator'
+        $state.MediaEditing = 'License'
         $page = Get-TestPage $state 'media'
-        Test-PageControl $page 'f-keysfolder' | Should -BeTrue
         Test-PageControl $page 'f-media-override' | Should -BeTrue
-        Test-PageControl $page 'act-media-pick-folder' | Should -BeTrue
-        $page.Text | Should -Match 'not needed: the Vault gets your own keys'
+        Test-PageControl $page 'act-media-pick-folder' | Should -BeFalse
+        $state.VaultMode = 'Existing'
+        $page = Get-TestPage $state 'media'
+        Test-PageControl $page 'f-keysfolder' | Should -BeFalse
     }
     It 'puts "Use found" under "Change..." for a part chosen by hand, so the row stays one button wide' {
         $state = New-PASUIState
@@ -684,12 +702,12 @@ Describe 'Desktop screens' {
         $state.MediaItems = @(Get-PASMediaInventory -Path @($media))
         $state.MediaSelection = Get-PASMediaSelection -Inventory $state.MediaItems 3>$null
         $state.MediaScanned = $true
-        $item = New-PASUIManualMediaItem -Kind 'KeyGen' -Path $media -Items @([pscustomobject]@{ Component = 'KeyGen'; Name = 'PA Key Gen-Rls-v14.2.zip'; Version = '14.2'; Path = $media })
-        Set-PASUIManualMedia -State $state -Kind 'KeyGen' -Item $item
+        $item = New-PASUIManualMediaItem -Kind 'PACLI' -Path $media -Items @([pscustomobject]@{ Component = 'PACLI'; Name = 'PACLI-Rls-v14.2.zip'; Version = '14.2'; Path = $media })
+        Set-PASUIManualMedia -State $state -Kind 'PACLI' -Item $item
         $page = Get-TestPage $state 'media'
         $page.Text | Should -Match 'your choice'
-        $auto = Find-PASUIControl $page.Panel 'act-media-auto-KeyGen'
-        $change = Find-PASUIControl $page.Panel 'act-media-change-KeyGen'
+        $auto = Find-PASUIControl $page.Panel 'act-media-auto-PACLI'
+        $change = Find-PASUIControl $page.Panel 'act-media-change-PACLI'
         $auto | Should -Not -BeNullOrEmpty
         $change | Should -Not -BeNullOrEmpty
         $auto.Parent | Should -Be $change.Parent
@@ -836,7 +854,7 @@ Describe 'Desktop window (simulated installation)' -Skip:($env:OS -ne 'Windows_N
             # without the vendor hardening, which the review step and the confirmation must say.
             $extra = Join-Path $TestDrive 'extra-media'
             New-TestZip (Join-Path $extra 'PTA-Installer-Rls-v15.2.2.zip') @('pta_installer.sh')
-            @{ media = $media; removedMedia = $extra; labName = 'SelfTest'; preset = 'custom'; existingVault = '192.0.2.5'; advanced = $true; hardening = $false; forgetAccounts = $true } |
+            @{ media = $media; removedMedia = $extra; labName = 'SelfTest'; preset = 'custom'; existingVault = '192.0.2.5'; keysFolder = $script:keys; advanced = $true; hardening = $false; forgetAccounts = $true } |
                 ConvertTo-Json | Set-Content -LiteralPath $scenario -Encoding UTF8
             $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + (Join-Path $uiRoot 'App.ps1') + '"'), '-Backend', 'Mock',
                 '-StartDirectory', ('"' + $TestDrive + '"'), '-SelfTest', ('"' + $scenario + '"'))
@@ -1066,7 +1084,7 @@ Describe '"Who installs": user and company name for the vendor installers' {
 
 Describe 'A lab with an Active Directory domain' {
     It 'creates a new forest and joins the PVWA, CPM and PSM servers, never the Vault or the Linux server' {
-        $cfg = New-PASLabConfiguration -Environment DomLab -VaultMode Primary -PrimaryAddress 192.0.2.31 -ControllerAddress 198.51.100.250 `
+        $cfg = New-PASLabConfiguration -Environment DomLab -VaultMode Primary -PrimaryAddress 192.0.2.31 -ControllerAddress 198.51.100.250 -KeysFolder $script:keys `
             -Media $script:selection -SecurityProfile Lab -AcceptEula -Instances $script:lab `
             -DomainMode New -DomainName pam.lab -DomainControllerAddress 192.0.2.40
         $cfg.activeDirectory.mode | Should -Be 'Create'
@@ -1157,7 +1175,7 @@ Describe 'HTML5 Gateway' {
         $script:gatewaySelection.ContainsKey('HTML5GW') | Should -BeTrue
     }
     It 'shares the PSMP server, comes after PVWA and PSM, and trusts the lab PVWA' {
-        $cfg = New-PASLabConfiguration -Environment GwLab -VaultMode Primary -PrimaryAddress 192.0.2.31 -ControllerAddress 198.51.100.250 `
+        $cfg = New-PASLabConfiguration -Environment GwLab -VaultMode Primary -PrimaryAddress 192.0.2.31 -ControllerAddress 198.51.100.250 -KeysFolder $script:keys `
             -Media $script:gatewaySelection -SecurityProfile Lab -AcceptEula -Instances $script:gatewayLab
         (Test-PASLabConfiguration -Configuration $cfg).Issues | Should -BeNullOrEmpty
         $gateway = @($cfg.components | Where-Object type -eq 'HTML5GW')[0]
@@ -1172,7 +1190,7 @@ Describe 'HTML5 Gateway' {
         @(Get-PASStageCatalog -Component HTML5GW | ForEach-Object Stage) | Should -Be @('media-upload', 'preflight', 'extract', 'prerequisites', 'install', 'verify')
     }
     It 'needs the license agreement and a PVWA in the same lab' {
-        $noEula = New-PASLabConfiguration -Environment GwLab -VaultMode Primary -PrimaryAddress 192.0.2.31 -ControllerAddress 198.51.100.250 `
+        $noEula = New-PASLabConfiguration -Environment GwLab -VaultMode Primary -PrimaryAddress 192.0.2.31 -ControllerAddress 198.51.100.250 -KeysFolder $script:keys `
             -Media $script:gatewaySelection -SecurityProfile Lab -Instances @($script:gatewayLab | Where-Object { $_.Type -ne 'PSMP' })
         ((Test-PASLabConfiguration -Configuration $noEula).Issues -join ' ') | Should -Match 'license agreement.*HTML5 Gateway'
         $noPvwa = New-PASLabConfiguration -Environment GwLab -VaultMode Existing -ExistingVaultAddress 192.0.2.5 -Media $script:gatewaySelection -SecurityProfile Lab -AcceptEula `
@@ -1212,7 +1230,7 @@ Describe 'PTA' {
     }
     It 'warns about a second PTA and refuses to install it' {
         $two = $script:ptaLab + @(@{ Type = 'PTA'; Name = 'pta02'; Address = '192.0.2.38' })
-        $cfg = New-PASLabConfiguration -Environment PtaTwo -VaultMode Primary -PrimaryAddress 192.0.2.31 -ControllerAddress 198.51.100.250 `
+        $cfg = New-PASLabConfiguration -Environment PtaTwo -VaultMode Primary -PrimaryAddress 192.0.2.31 -ControllerAddress 198.51.100.250 -KeysFolder $script:keys `
             -Media $script:ptaSelection -SecurityProfile Lab -AcceptEula -Instances $two
         $check = Test-PASLabConfiguration -Configuration $cfg
         $check.Issues | Should -BeNullOrEmpty
@@ -1222,7 +1240,7 @@ Describe 'PTA' {
         { & (Get-Module -Name PASeasyInstall) { param($c) Start-PASDeployment -Configuration $c -PlanOnly } $cfg } | Should -Throw '*Only one PTA server is supported*'
     }
     It 'takes the signing key from the PSMP package, comes last and gets the Vault time zone' {
-        $cfg = New-PASLabConfiguration -Environment PtaLab -VaultMode Primary -PrimaryAddress 192.0.2.31 -ControllerAddress 198.51.100.250 `
+        $cfg = New-PASLabConfiguration -Environment PtaLab -VaultMode Primary -PrimaryAddress 192.0.2.31 -ControllerAddress 198.51.100.250 -KeysFolder $script:keys `
             -Media $script:ptaSelection -SecurityProfile Lab -AcceptEula -Instances $script:ptaLab
         $check = Test-PASLabConfiguration -Configuration $cfg
         $check.Issues | Should -BeNullOrEmpty
@@ -1249,7 +1267,7 @@ Describe 'PTA' {
         $text | Should -Match 'needs a PVWA in the same lab'
         $noKey = $script:ptaSelection.Clone()
         $noKey.Remove('PSMP')
-        $cfg = New-PASLabConfiguration -Environment PtaLab -VaultMode Primary -PrimaryAddress 192.0.2.31 -ControllerAddress 198.51.100.250 `
+        $cfg = New-PASLabConfiguration -Environment PtaLab -VaultMode Primary -PrimaryAddress 192.0.2.31 -ControllerAddress 198.51.100.250 -KeysFolder $script:keys `
             -Media $noKey -SecurityProfile Lab -AcceptEula -Instances @(@{ Type = 'PVWA'; Name = 'PAS-PVWA'; Address = '192.0.2.33' }, @{ Type = 'PTA'; Name = 'pta01'; Address = '192.0.2.37' })
         $check = Test-PASLabConfiguration -Configuration $cfg
         ($check.Issues -join ' ') | Should -Match 'needs a PSMP package in the media folder'

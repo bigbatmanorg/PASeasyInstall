@@ -9,14 +9,9 @@ function New-PASProfile {
         [string]$AutomationRoot = 'C:\Cyberark\Automation',
         [string]$KeysDir = 'C:\Keys', [string]$InstallRoot = 'C:\Program Files (x86)\PrivateArk',
         [string]$InstallerName = '', [string]$InstallerCompany = '',
-        # Empty: PAKeyGen generates lab keys. A folder: the operator's own keys (see Get-PASOperatorKeyFiles).
+        # The folder with the operator's Vault keys (see Get-PASOperatorKeyFiles). A new Vault needs it.
         [string]$KeysFolder = '')
-    $keySource = 'Generate'
-    if ($KeysFolder.Trim()) {
-        $keySource = 'Operator'
-    }
     return [ordered]@{ SchemaVersion = 1
-        KeySource = $keySource
         KeysFolder = $KeysFolder.Trim()
         Mode = $Mode
         PrimaryIP = $PrimaryIP.Trim()
@@ -35,15 +30,6 @@ function New-PASProfile {
         InstallerCompany = $InstallerCompany
         CreatedUtc = [DateTime]::UtcNow.ToString('o')
     }
-}
-
-function Get-PASProfileKeySource {
-    # 'Generate' or 'Operator'. A profile written before key sources existed generates keys.
-    param($Profile)
-    if ($Profile -is [Collections.IDictionary] -and $Profile.Contains('KeySource') -and [string]$Profile.KeySource) {
-        return [string]$Profile.KeySource
-    }
-    return 'Generate'
 }
 
 function Test-PASProfile {
@@ -81,7 +67,7 @@ function Test-PASProfile {
     $media = @()
     if ($CheckMedia) {
         try {
-            $media = @(Find-PASMedia -Path $Profile.MediaPath -Mode $Profile.Mode -Overrides $Profile.MediaOverrides -KeySource (Get-PASProfileKeySource $Profile))
+            $media = @(Find-PASMedia -Path $Profile.MediaPath -Mode $Profile.Mode -Overrides $Profile.MediaOverrides)
             foreach ($item in $media) { if ($item.Status -ne 'Ready') { $problems.Add("Media $($item.Key): $($item.Status)") } }
         } catch { $problems.Add("Media scan: $($_.Exception.Message)") }
     }
@@ -117,23 +103,20 @@ function Export-PASInventory {
     param([Parameter(Mandatory)]$Profile, [Parameter(Mandatory)][string]$Path, [switch]$AllowIncompleteMedia)
     $assessment = Test-PASProfile -Profile $Profile
     if (-not $assessment.Valid) { throw ($assessment.Issues -join '; ') }
-    $keySource = Get-PASProfileKeySource $Profile
-    $media = @(Find-PASMedia -Path $Profile.MediaPath -Mode $Profile.Mode -Overrides $Profile.MediaOverrides -KeySource $keySource)
+    $media = @(Find-PASMedia -Path $Profile.MediaPath -Mode $Profile.Mode -Overrides $Profile.MediaOverrides)
     if (-not $AllowIncompleteMedia) {
         $invalid = @($media | Where-Object { $_.Status -ne 'Ready' })
         if ($invalid.Count) { throw "Media is incomplete or ambiguous: $(@($invalid | ForEach-Object { $_.Key + '=' + $_.Status }) -join ', ')" }
     }
-    # Every key the workflows reference is present: an empty one is an optional upload this key source skips.
+    # Every key the workflows reference is present (empty only with -AllowIncompleteMedia).
     $values = [ordered]@{}
-    foreach ($r in @(Get-PASMediaRequirements -Mode $Profile.Mode -KeySource Any)) { $values[$r.Key] = '' }
+    foreach ($r in @(Get-PASMediaRequirements -Mode $Profile.Mode)) { $values[$r.Key] = '' }
     foreach ($r in $media) { if ($r.Path) { $values[$r.Key] = $r.Path } }
-    # The target admits operator keys only when they are byte for byte the files chosen here.
+    # The target admits the operator's keys only when they are byte for byte the files chosen here.
     $keyHashes = [ordered]@{}
-    if ($keySource -eq 'Operator') {
-        foreach ($pair in @(@('OperatorServerKey', 'ServerKey'), @('OperatorRecPubKey', 'RecPubKey'), @('OperatorRndBase', 'RndBase'), @('MasterRecPrvKey', 'RecPrvKey'))) {
-            if ($values[$pair[0]]) {
-                $keyHashes[$pair[1]] = (Get-FileHash -LiteralPath $values[$pair[0]] -Algorithm SHA256).Hash
-            }
+    foreach ($pair in @(@('OperatorServerKey', 'ServerKey'), @('OperatorRecPubKey', 'RecPubKey'), @('OperatorRndBase', 'RndBase'), @('MasterRecPrvKey', 'RecPrvKey'))) {
+        if ($values[$pair[0]]) {
+            $keyHashes[$pair[1]] = (Get-FileHash -LiteralPath $values[$pair[0]] -Algorithm SHA256).Hash
         }
     }
     # The proven primary preflight parses DRIP unconditionally. Use the primary IP when no DR exists;
@@ -154,7 +137,7 @@ function Export-PASInventory {
         KeysDir = [string]$Profile.KeysDir; InstallRoot = [string]$Profile.InstallRoot; DataDrive = [string]$Profile.DataDrive;
         PrimaryIP = [string]$Profile.PrimaryIP; DRIP = $drIP;
         InstallerName = [string]$Profile.InstallerName; InstallerCompany = [string]$Profile.InstallerCompany;
-        KeySource = $keySource; OperatorKeyHashes = $keyHashes;
+        OperatorKeyHashes = $keyHashes;
         Hardening = [ordered]@{Architecture = 'StandardVault'; AllowRDP = $false };
         Management = [ordered]@{
             ControllerAddress = [string]$Profile.ControllerIP

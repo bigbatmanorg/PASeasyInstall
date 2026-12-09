@@ -11,8 +11,8 @@
 #   mediaSources     more folders or files that are added after 'media', one after the other
 #   removedMedia     a folder or file that is added and then removed again (its items must go with it)
 #   includeAll       true: the media step's "Include every part that was found" is switched on
-#   mediaChange      { "kind": "KeyGen", "path": "..." }: "Change..." on that row, the path typed, "Use this file"
-#   keysFolder       a folder with Vault keys: "Use my own keys" is chosen and the folder typed
+#   mediaChange      { "kind": "License", "path": "..." }: "Change..." on that row, the path typed, "Use this file"
+#   keysFolder       the folder with the Vault keys, typed into the Vault keys box (needed for a new Vault)
 #   separateCpm      true: CPM gets a server of its own (the check box of the Lab step is switched off)
 #   separateGateway  true: the HTML5 Gateway gets a server of its own (the check box of the Lab step is switched off)
 #   hardening        false: 'Apply the vendor hardening' is switched off (needs advanced); the review
@@ -360,11 +360,11 @@ function Invoke-PASUITestWalk {
         Assert-PASUIShown 'MediaResult' 'your choice' 'the row says that the file was chosen by hand'
     }
     if ($Scenario.PSObject.Properties['keysFolder']) {
-        Invoke-PASUITestClick 'keys-Operator'
-        Assert-PASUITest (@(Get-PASUIInputIssues $S 'media') -match 'keys').Count 'own keys need a folder'
+        if ($S.VaultMode -ne 'Existing') {
+            Assert-PASUITest (@(Get-PASUIInputIssues $S 'media') -match 'Vault keys').Count 'a new Vault needs the keys folder'
+        }
         Set-PASUITestField 'f-keysfolder' ([string]$Scenario.keysFolder)
         Assert-PASUITest (-not @(Get-PASUIInputIssues $S 'media').Count) 'the keys folder is accepted'
-        Assert-PASUIShown 'MediaResult' 'not needed: the Vault gets your own keys' 'the key generator is not needed with own keys'
         Assert-PASUITest ([string](Get-PASUIPlanArguments).KeysFolder -eq [string]$Scenario.keysFolder) 'the keys folder goes to the installer'
     }
     Save-PASUISnapshot '2-media'

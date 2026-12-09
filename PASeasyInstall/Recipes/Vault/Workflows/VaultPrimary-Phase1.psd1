@@ -10,16 +10,15 @@
         @{Id='upload-vc2013-x86';Kind='Transfer';Source=@{ConfigRef='Values.Media.VC2013x86'};Destination='C:\Cyberark\Automation\Prerequisites\vcredist_x86.exe'}
         @{Id='upload-server';Kind='Transfer';Source=@{ConfigRef='Values.Media.ServerZip'};Destination='C:\Cyberark\packages\Server-Rls.zip';TimeoutSeconds=3600}
         @{Id='upload-pacli';Kind='Transfer';Source=@{ConfigRef='Values.Media.PACLIZip'};Destination='C:\Cyberark\packages\PACLI-Rls.zip'}
-        @{Id='upload-keygen';Kind='Transfer';Optional=$true;Source=@{ConfigRef='Values.Media.PAKeyGenZip'};Destination='C:\Cyberark\packages\PAKeyGen-Rls.zip'}
         @{Id='upload-license';Kind='Transfer';Source=@{ConfigRef='Values.Media.License'};Destination='C:\Keys\license.xml'}
-        @{Id='upload-operator-server-key';Kind='Transfer';Optional=$true;Source=@{ConfigRef='Values.Media.OperatorServerKey'};Destination='C:\Cyberark\packages\OperatorKeys\server.key'}
-        @{Id='upload-operator-recpub-key';Kind='Transfer';Optional=$true;Source=@{ConfigRef='Values.Media.OperatorRecPubKey'};Destination='C:\Cyberark\packages\OperatorKeys\recpub.key'}
-        @{Id='upload-operator-rndbase';Kind='Transfer';Optional=$true;Source=@{ConfigRef='Values.Media.OperatorRndBase'};Destination='C:\Cyberark\packages\OperatorKeys\rndbase.dat'}
-        @{Id='upload-master-recprv-key';Kind='Transfer';Optional=$true;Source=@{ConfigRef='Values.Media.MasterRecPrvKey'};Destination='C:\Cyberark\packages\OperatorKeys\recprv.key'}
+        @{Id='upload-operator-server-key';Kind='Transfer';Source=@{ConfigRef='Values.Media.OperatorServerKey'};Destination='C:\Cyberark\packages\OperatorKeys\server.key'}
+        @{Id='upload-operator-recpub-key';Kind='Transfer';Source=@{ConfigRef='Values.Media.OperatorRecPubKey'};Destination='C:\Cyberark\packages\OperatorKeys\recpub.key'}
+        @{Id='upload-operator-rndbase';Kind='Transfer';Source=@{ConfigRef='Values.Media.OperatorRndBase'};Destination='C:\Cyberark\packages\OperatorKeys\rndbase.dat'}
+        @{Id='upload-master-recprv-key';Kind='Transfer';Source=@{ConfigRef='Values.Media.MasterRecPrvKey'};Destination='C:\Cyberark\packages\OperatorKeys\recprv.key'}
         @{Id='upload-vault-template';Kind='Transfer';Source=@{ConfigRef='Values.Media.VaultTemplate'};Destination='C:\Cyberark\Automation\Templates\vault-iss.j2'}
         @{Id='prerequisites';Script='Tasks/Common/Install-Prerequisites.ps1';Mode='Detached';Inputs=@{Settings=@{ConfigRef='Values.Settings'}};Verify='Tasks/Common/Verify-Prerequisites.ps1';TimeoutSeconds=1500}
         @{Id='extract';Script='Tasks/Common/Expand-Media.ps1';Inputs=@{Settings=@{ConfigRef='Values.Settings'};Components=@('Server','PACLI')};Verify='Tasks/Common/Verify-Media.ps1';TimeoutSeconds=1800}
-        @{Id='keygen';Script='Tasks/Vault/Generate-Keys.ps1';Mode='Detached';Inputs=@{Settings=@{ConfigRef='Values.Settings'}};Verify='Tasks/Verify/Verify-Keys.ps1';Critical=$true;Publishes=@('primary-keys')}
+        @{Id='install-keys';Script='Tasks/Vault/Install-Keys.ps1';Mode='Detached';Inputs=@{Settings=@{ConfigRef='Values.Settings'}};Verify='Tasks/Verify/Verify-Keys.ps1';Critical=$true;Publishes=@('primary-keys')}
         @{Id='install-server';Script='Tasks/Vault/Install-Server.ps1';Mode='Detached';Inputs=@{Settings=@{ConfigRef='Values.Settings'};AdminPassword=@{SecretRef='VaultAdmin'};MasterPassword=@{SecretRef='VaultMaster'}};RecoveryScript='Tasks/Common/Recover-Management.ps1';Verify='Tasks/Verify/Verify-ServerInstalled.ps1';Critical=$true;TimeoutSeconds=3600}
         @{Id='configure-primary';Script='Tasks/Vault/Configure-Primary.ps1';Mode='Detached';RequiresVaultSession=$true;Inputs=@{Settings=@{ConfigRef='Values.Settings'};AdminPassword=@{SecretRef='VaultAdmin'};DRPassword=@{SecretRef='DRPassword'}};Verify='Tasks/Verify/Verify-Primary.ps1';VerifyMode='Detached';VerifyRetrySafe=$true;VerifyRequiresVaultSession=$true;Critical=$true;TimeoutSeconds=900}
         @{Id='harden-primary';Script='Tasks/Vault/Harden-Vault.ps1';Mode='Detached';Inputs=@{Settings=@{ConfigRef='Values.Settings'}};RecoveryScript='Tasks/Common/Recover-Management.ps1';Verify='Tasks/Verify/Verify-Hardening.ps1';Critical=$true;TimeoutSeconds=3600}

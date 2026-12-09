@@ -15,7 +15,7 @@ function Get-PASMediaInventory {
     reason) and Message. Errors: TooLong (a path longer than Windows reads without long paths: 259
     characters for a file, 247 for a folder; nothing in it is found) and Unreadable (a folder that could not
     be listed). Warnings: LongFolder (a media path longer than 80 characters: the installers of a bundle,
-    once extracted, need about 170 more) and OneDrive (online-only files, extraction problems). Component is Vault, PACLI, DR, KeyGen, PVWA, CPM, PSM, PSMP, HTML5GW, PTA, License,
+    once extracted, need about 170 more) and OneDrive (online-only files, extraction problems). Component is Vault, PACLI, DR, PVWA, CPM, PSM, PSMP, HTML5GW, PTA, License,
     Prerequisite, Unknown, or Missing for a path that does not exist. Entry is the path inside a
     bundle and empty for a plain file. Variant is the Linux distribution of a PSMP package.
     .PARAMETER Path

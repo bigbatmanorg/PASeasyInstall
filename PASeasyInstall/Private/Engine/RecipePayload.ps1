@@ -43,8 +43,8 @@ function Get-PASRecipePayload {
             Helpers = @('Recipes/Vault/Tasks/Common/VaultPadr.ps1')
         }
         PAEASY_INCLUDE_VAULT_KEYS = @{
-            Tasks = @('Tasks/Vault/Generate-Keys.ps1', 'Tasks/Verify/Verify-Keys.ps1')
-            Helpers = @('Recipes/WindowsComponent/Ownership.ps1', 'Recipes/Vault/Tasks/Common/VaultWorkspace.ps1', 'Recipes/Vault/Tasks/Common/KeyGeneration.ps1')
+            Tasks = @('Tasks/Vault/Install-Keys.ps1', 'Tasks/Verify/Verify-Keys.ps1')
+            Helpers = @('Recipes/WindowsComponent/Ownership.ps1', 'Recipes/Vault/Tasks/Common/VaultWorkspace.ps1', 'Recipes/Vault/Tasks/Common/VaultKeys.ps1')
         }
     }
     $markers = @([regex]::Matches($text, '(?m)^\s*# (PAEASY_INCLUDE_[A-Z_]+)\s*$'))

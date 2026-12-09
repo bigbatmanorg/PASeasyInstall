@@ -24,7 +24,7 @@ Documentation: <https://bigbatmanorg.github.io/PASeasyInstall/> · What changed:
 | **This computer** (the controller) | Windows with Windows PowerShell 5.1 (tested on Windows Server 2022). Nothing else: the window is part of the module and uses WPF, which is part of Windows. Free disk for a copy of the media it uses. |
 | **Empty servers** | Windows Server 2022 for the Vault, DR Vault, PVWA, CPM and PSM. Ubuntu 22.04/24.04 or RHEL/Rocky 8/9 for PSM for SSH and the HTML5 Gateway. RHEL/Rocky/Alma 8/9 with 8 GB memory for PTA. 2 CPUs and 4 GB memory are enough for the others. |
 | **Reachable from the controller** | Windows servers: WinRM over HTTPS (port 5986) and a local administrator. Linux servers: SSH (port 22) and the root password. |
-| **Your CyberArk media** | The PAM Self-Hosted download (the one big ZIP or the separate ZIPs) and your `license.xml`. Vault keys are generated, or you bring your own. |
+| **Your CyberArk media** | The PAM Self-Hosted download (the one big ZIP or the separate ZIPs) and your `license.xml`. For a new Vault: your Vault keys, made beforehand (PASeasyInstall does not generate keys). |
 
 The smallest lab (Vault, and PVWA with CPM on one server) needs two servers. Details:
 [Requirements](https://bigbatmanorg.github.io/PASeasyInstall/getting-started/requirements/) and
@@ -127,7 +127,7 @@ $media = Get-PASMediaInventory -Path D:\CyberArk, D:\Licenses | Get-PASMediaSele
 
 # 2. Describe the lab. Nothing is contacted.
 $cfg = New-PASLabConfiguration -Environment MyLab -VaultMode PrimaryDR `
-    -PrimaryAddress 192.0.2.11 -DRAddress 192.0.2.12 -ControllerAddress 192.0.2.10 `
+    -PrimaryAddress 192.0.2.11 -DRAddress 192.0.2.12 -ControllerAddress 192.0.2.10 -KeysFolder D:\VaultKeys `
     -Instances @(@{ Type = 'PVWA'; Name = 'PVWA01'; Address = '192.0.2.21' },
                  @{ Type = 'CPM';  Name = 'CPM01';  Address = '192.0.2.21' },   # same address: same server
                  @{ Type = 'PSM';  Name = 'PSM01';  Address = '192.0.2.31' },

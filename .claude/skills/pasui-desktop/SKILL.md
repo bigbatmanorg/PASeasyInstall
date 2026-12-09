@@ -90,7 +90,7 @@ $r = Invoke-PASUIDevSelfTest -Scenario @{ existingVault = '192.0.2.5'; advanced 
 $r.Passed; $r.Failures; $r.Screens        # PNGs in .scratch\ui\walk-basic\screens; full output in $r.Lines
 ```
 
-- About 15 s with the Mock. `media` (synthetic installers from `New-PASUIDevMedia`), `snapshots` and `labName` are filled in.
+- About 15 s with the Mock. `media` (synthetic installers from `New-PASUIDevMedia`), `keysFolder` (its synthetic `VaultKeys`), `snapshots` and `labName` are filled in.
 - `existingVault` is needed with the synthetic media (it has no real Vault installer to simulate a new Vault from).
 - Useful scenario keys (full list at the top of `SelfTest.ps1`): `advanced`, `counts` (`@{ PSMP = 1 }`), `domain`,
   `hardening = $false`, `labName = 'DevFail'` + `retryAfterFailure = $true` (failure screen and retry),

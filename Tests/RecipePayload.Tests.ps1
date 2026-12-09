@@ -98,7 +98,7 @@ Describe 'Static Vault task helper dispatch' {
         }
         It 'expands the real key closure and keeps generation under SYSTEM with receipt-aware DR relay' {
             $script:PASRoot = $script:OriginalPayloadRoot
-            foreach ($relative in @('Tasks/Vault/Generate-Keys.ps1', 'Tasks/Verify/Verify-Keys.ps1')) {
+            foreach ($relative in @('Tasks/Vault/Install-Keys.ps1', 'Tasks/Verify/Verify-Keys.ps1')) {
                 $payload = Get-PASRecipePayload (Join-Path $script:PASRoot ('Recipes/Vault/' + $relative))
                 $payload.Files.Count | Should -Be 4
                 $payload.Text | Should -Not -Match 'PAEASY_INCLUDE_'
@@ -109,10 +109,10 @@ Describe 'Static Vault task helper dispatch' {
             }
             foreach ($name in @('VaultPrimary.psd1', 'VaultPrimary-Phase1.psd1', 'VaultPrimaryOnly.psd1')) {
                 $workflow = Import-PowerShellDataFile (Join-Path $script:PASRoot ('Recipes/Vault/Workflows/' + $name))
-                $keygen = @($workflow.Steps | Where-Object { $_.Id -eq 'keygen' })
-                $keygen.Count | Should -Be 1
-                $keygen[0].Mode | Should -BeExactly Detached
-                $keygen[0].ContainsKey('TaskPrincipalCredentialRef') | Should -BeFalse
+                $keys = @($workflow.Steps | Where-Object { $_.Id -eq 'install-keys' })
+                $keys.Count | Should -Be 1
+                $keys[0].Mode | Should -BeExactly Detached
+                $keys[0].ContainsKey('TaskPrincipalCredentialRef') | Should -BeFalse
             }
             foreach ($name in @('VaultDR.psd1', 'VaultDR-Phase1.psd1')) {
                 $workflow = Import-PowerShellDataFile (Join-Path $script:PASRoot ('Recipes/Vault/Workflows/' + $name))

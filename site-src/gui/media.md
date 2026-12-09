@@ -1,6 +1,6 @@
 # Step 1: Media
 
-*Where is the installer media?* Say where your CyberArk download and your license file lie, and where the Vault keys come from.
+*Where is the installer media?* Say where your CyberArk download and your license file lie, and where your Vault keys are.
 
 ![The Media step before anything is added](../assets/window/03-media-empty.png)
 
@@ -48,42 +48,42 @@ name, and where it was found (the place you added, and the ZIP it lies inside).
   On the Lab step you can still set how many of each.
 - **Include every part that was found** switches on every part that has an installer.
 - **Change...** uses another file for that line: type or paste its path and press **Use this file**, or press
-  **Choose a file...** (for the key generator also **Choose a folder...**, for an unpacked PAKeyGen folder).
+  **Choose a file...**.
   The line then says *your choice*. Your choice stays when the window looks through the media again; **Use
   found** under **Change...** goes back to what the window found.
 
 The table keeps each file name and place to one line; point at it to read it in full.
 
-![What was found, with every part included and another key generator chosen with Change...](../assets/window/05-media-found.png)
+![What was found, with every part included and one file chosen with Change...](../assets/window/05-media-found.png)
 
 The window looks for:
 
 | Part | File |
 |---|---|
 | Vault server, PACLI, Disaster Recovery | from the big ZIP, or `Server-Rls-...zip`, `PACLI-Rls-...zip` and `Disaster Recovery-Rls-...zip` |
-| Key generator | `PA Key Gen-Rls-...zip` (in the big ZIP), or an unpacked folder with `PAKeyGen.exe` and its DLLs |
 | PVWA, CPM, PSM | `Password Vault Web Access-Rls-...zip`, `Central Policy Manager-Rls-...zip`, `Privileged Session Manager-Rls-...zip` |
 | PSMP | `PrivilegedSessionManagerSSHProxy-<distribution>-Intel64-Rls-...zip` |
 | HTML5 Gateway, PTA | `HTML5 Gateway-Rls-...zip`, `PTA-Installer-Rls-...zip` |
 | Vault license | `license.xml` |
 | Visual C++ runtimes for the Vault | `VC_redist.x64.exe`, `VC_redist.x86.exe`; also taken from the PVWA, CPM or PSM package |
 
-When several versions of a part are found, the highest version is used, and the key generator of the same
-release as the Vault server. A package that is not a complete ZIP file (cut off or damaged) is not used when
+When several versions of a part are found, the highest version is used. A package that is not a complete ZIP
+file (cut off or damaged) is not used when
 another copy is there. Its line then says *Not used, because damaged*; when it is the only copy it says
 *DAMAGED* and you should download it again. Use **Change...** to pick another file; see also
 [HTML5 Gateway: media](../components/html5gw.md#media).
 
 ## Vault keys
 
-For a new Vault the card **Vault keys** offers two choices:
+A new Vault is always installed with your own Vault keys. In the card **Vault keys**, type or choose
+(**Choose...**) the folder with your keys. It holds `server.key`, `recpub.key`, `rndbase.dat` and `recprv.key`,
+or `operator` and `master` subfolders (`server.key`, `recpub.key` and `rndbase.dat` from `operator`, `recprv.key`
+from `master`). The files are copied to the Vault server, checked there against the files you chose, and only
+then placed in `C:\Keys`. Keys that are already in `C:\Keys` are never replaced: the step stops instead. A DR
+Vault gets the same keys from the Primary Vault.
 
-- **Generate lab keys** (the default): PAKeyGen makes new keys on the Vault server. Nothing to prepare.
-- **Use my own keys**: type or choose the folder with your keys. It holds `server.key`, `recpub.key`,
-  `rndbase.dat` and `recprv.key`, or the `operator` and `master` folders as PAKeyGen writes them. The files are
-  copied to the Vault server, checked there against the files you chose, and only then placed in `C:\Keys`.
-  Keys that are already in `C:\Keys` are never replaced: the step stops instead. The key generator is then not
-  needed.
+**Next** waits until the folder is given. When you add components to a Vault you already have (the Vault box
+switched off), no keys are needed and the card is not shown.
 
 ## What is still missing
 
@@ -91,7 +91,7 @@ A box says whether the lab chosen on the next step has everything: *Everything t
 or *Not found yet for the lab that is chosen:* with the parts that are missing. Add the folder or file that
 holds them, or leave those parts out of the lab on the next step.
 
-**Next: lab** goes on as soon as at least one CyberArk installer was recognised. The Lab step then
+**Next: lab** goes on as soon as at least one CyberArk installer was recognised and, for a new Vault, the keys folder is given. The Lab step then
 does not let you go on with a component that has no installer. **Back** brings you here again.
 
 If nothing is recognised (*No CyberArk installer was recognised*), the usual cause is an unpacked copy: add the

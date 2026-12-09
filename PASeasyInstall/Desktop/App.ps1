@@ -657,7 +657,7 @@ function Get-PASUIPlanArguments {
     if ($S.AcceptEula) {
         $arguments.AcceptEula = $true
     }
-    if ($S.KeySource -eq 'Operator' -and $S.VaultMode -ne 'Existing') {
+    if ($S.VaultMode -ne 'Existing') {
         $arguments.KeysFolder = ([string]$S.KeysFolder).Trim().Trim('"')
     }
     if (-not $S.Hardening) {
@@ -1397,21 +1397,6 @@ function Invoke-PASUIClick {
                 $S.MediaOverridePath = $path
                 Use-PASUIMediaOverride
             }
-            return
-        }
-        '^act-media-pick-folder$' {
-            $path = Select-PASUIFile -Kind Folder -Title 'An unpacked PAKeyGen folder (PAKeyGen.exe with its DLLs)'
-            if ($path) {
-                $S.MediaOverridePath = $path
-                Use-PASUIMediaOverride
-            }
-            return
-        }
-        '^keys-(Generate|Operator)$' {
-            $S.KeySource = $Matches[1]
-            $S.Preflight = $null
-            Show-PASUIMediaResult
-            Show-PASUIMediaKeys
             return
         }
         '^act-keys-browse$' {

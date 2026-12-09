@@ -1,4 +1,4 @@
-# Extracts the PAKeyGen binaries and InstallShield templates from YOUR licensed "Vault Ansible Role" ZIP
+# Extracts the InstallShield templates and the VC++ 2013 x86 runtime from YOUR licensed "Vault Ansible Role" ZIP
 # into a private media folder. Nothing extracted here may be committed.
 [CmdletBinding()]
 param([Parameter(Mandatory = $true)][string]$RoleZip, [Parameter(Mandatory = $true)][string]$OutDirectory)
@@ -8,9 +8,6 @@ $OutDirectory = [IO.Path]::GetFullPath($OutDirectory)
 $map = @{
     'templates/vault-iss.j2' = 'templates\vault-iss.j2'
     'templates/vaultdr-iss.j2' = 'templates\vaultdr-iss.j2'
-    'files/InstallationAutomation/PAKeyGen/PAKeyGen.exe' = 'PAKeyGen\PAKeyGen.exe'
-    'files/InstallationAutomation/PAKeyGen/calibeay32102o.dll' = 'PAKeyGen\calibeay32102o.dll'
-    'files/InstallationAutomation/PAKeyGen/cassleay32102o.dll' = 'PAKeyGen\cassleay32102o.dll'
     'files/InstallationAutomation/Binaries/vcredist_x86.exe' = 'vcredist_x86.exe'
 }
 $archive = [IO.Compression.ZipFile]::OpenRead(([IO.Path]::GetFullPath($RoleZip)))

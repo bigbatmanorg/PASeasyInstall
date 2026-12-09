@@ -124,10 +124,6 @@ function Get-PASWorkflowPlan {
         foreach ($m in @(@(Get-PASValue $s 'Publishes' @()) + @(Get-PASValue $s 'DependsOn' @()) + @(Get-PASValue $s 'Milestone' @()))) {
             if ($null -ne $m -and [string]$m -notmatch '^[a-zA-Z0-9_.-]+$') { throw "Invalid milestone name '$m' on $id" }
         }
-        if ($s.Contains('Optional') -and
-            ($s.Optional -isnot [bool] -or
-            $kind -ne 'Transfer' -or
-            (Get-PASValue $s 'Direction' 'Upload') -ne 'Upload')) { throw "Optional is a Boolean for upload transfers only: $id" }
         if ($kind -eq 'Transfer') {
             if ((Get-PASValue $s 'Direction' 'Upload') -notin @('Upload', 'Download')) { throw "Invalid Transfer Direction for $id" }
             if (-not (Get-PASValue $s 'Source') -or

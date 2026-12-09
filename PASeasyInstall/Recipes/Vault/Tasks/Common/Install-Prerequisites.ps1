@@ -15,7 +15,7 @@ $items = @(
         File = 'VC_redist.x64.exe'
         Args = @('/install', '/quiet', '/norestart')
     },
-    # PAKeyGen from the vendor role links against the VC++ 2013 x86 runtime (as the role's own vcredist_x86.exe).
+    # VC++ 2013 x86: the vendor Vault Ansible role installs it before the Vault (its own vcredist_x86.exe).
     @{
         Name = 'VC++ 2013 x86'
         Key = 'HKLM:\SOFTWARE\WOW6432Node\Microsoft\VisualStudio\12.0\VC\Runtimes\x86'

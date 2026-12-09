@@ -64,10 +64,12 @@ Type the path of the folder with your download into **Path of a folder or a file
 **Choose a folder...** or **Choose files...**. Add the folder with the license the same way.
 
 The window lists every place under **Where the window looks**, with what it found there, and below it **What
-was found**: one line per part (Vault server, PACLI, key generator, PVWA, CPM, PSM, PSMP, license, ...) with
+was found**: one line per part (Vault server, PACLI, PVWA, CPM, PSM, PSMP, license, ...) with
 *found* or *not found*, its version and where it lies, a check box that includes the part in the lab and
 **Change...** to use another file. When every part of the chosen lab is there, it says **Everything the chosen
-lab needs was found.** The card **Vault keys** on the left keeps **Generate lab keys** for a first lab.
+lab needs was found.** In the card **Vault keys** on the left, enter or choose the folder with your Vault keys
+(`server.key`, `recpub.key`, `rndbase.dat` and `recprv.key`, or `operator` and `master` subfolders). A new
+Vault needs them; PASeasyInstall does not generate keys.
 
 ![The Media step with two places added and the parts that were found in them](../assets/window/04-media-sources.png)
 
@@ -158,7 +160,7 @@ repeated. A server that cannot be installed now, such as a PTA server, can be le
 ```powershell
 $media = Get-PASMediaInventory -Path D:\CyberArkMedia, D:\Licenses | Get-PASMediaSelection
 $cfg = New-PASLabConfiguration -Environment PamLab -VaultMode Primary `
-        -PrimaryAddress 192.0.2.11 -ControllerAddress 192.0.2.10 `
+        -PrimaryAddress 192.0.2.11 -ControllerAddress 192.0.2.10 -KeysFolder D:\VaultKeys `
         -Instances @(@{ Type = 'PVWA'; Name = 'PVWA01'; Address = '192.0.2.21' },
                      @{ Type = 'CPM';  Name = 'CPM01';  Address = '192.0.2.21' },
                      @{ Type = 'PSM';  Name = 'PSM01';  Address = '192.0.2.31' },

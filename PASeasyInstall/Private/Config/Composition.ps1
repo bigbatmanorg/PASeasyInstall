@@ -153,11 +153,11 @@ function New-PASDeploymentConfiguration {
     Linux instances may carry IdentityFile/KnownHostsFile; otherwise the controller's per-environment
     key under <DataRoot>/ssh/<environment>/ is used (created and authorised on first install).
     .PARAMETER Media
-    @{Vault=item;PACLI=item;DR=item;KeyGen=item;PVWA=item;...;License=item}: inventory items from
+    @{Vault=item;PACLI=item;DR=item;PVWA=item;...;License=item}: inventory items from
     Get-PASMediaInventory/Get-PASMediaSelection, @{Path;Entry} or plain paths.
     .PARAMETER KeysFolder
-    A new Vault with your own keys: the folder with server.key, recpub.key, rndbase.dat (operator) and
-    recprv.key (master), or with operator and master subfolders. Empty: PAKeyGen generates lab keys.
+    The keys of a new Vault (required unless VaultMode is Existing): the folder with server.key, recpub.key,
+    rndbase.dat (operator) and recprv.key (master), or with operator and master subfolders.
     .PARAMETER SecurityProfile
     Lab adds the explicit, audited lab deviations a template-built lab needs (self-signed WinRM
     certificates, RDP to the Vault from the controller, self-signed PVWA certificate pinned by CPM).
@@ -181,7 +181,7 @@ function New-PASDeploymentConfiguration {
         [ValidateSet('None', 'New', 'Existing')][string]$DomainMode = 'None', [AllowEmptyString()][string]$DomainName = '',
         [AllowEmptyString()][string]$DomainControllerAddress = '', [AllowEmptyString()][string]$DomainUsername = '',
         [switch]$SkipHardening,
-        # A new Vault with the operator's own keys: the folder that holds them. Empty: PAKeyGen makes lab keys.
+        # The folder with the operator's Vault keys. A new Vault needs it (Test-PASConfiguration reports it).
         [AllowEmptyString()][string]$KeysFolder = '',
         [string]$DataRoot = (Get-PASDataRoot))
     if ($SkipHardening -and $SecurityProfile -ne 'Lab') {
@@ -199,7 +199,6 @@ function New-PASDeploymentConfiguration {
             masterSecretRef = 'VaultMaster'
             drSecretRef = 'DRPassword'
             existing = ($VaultMode -eq 'Existing')
-            keySource = 'Generate'
         }
         activeDirectory = [ordered]@{
             mode = 'None'
@@ -241,8 +240,8 @@ function New-PASDeploymentConfiguration {
         }
         $anyWindows = $true
         # The media folder is the common folder of the Vault media (it also holds the VC++ runtimes and
-        # the Vault Ansible role the backend takes PAKeyGen and response templates from).
-        $vaultItems = @('Vault', 'PACLI', 'DR', 'KeyGen' | Where-Object { $Media.ContainsKey($_) } | ForEach-Object { Get-PASMediaItemValue $Media[$_] 'Path' })
+        # the Vault Ansible role the backend takes the response templates from).
+        $vaultItems = @('Vault', 'PACLI', 'DR' | Where-Object { $Media.ContainsKey($_) } | ForEach-Object { Get-PASMediaItemValue $Media[$_] 'Path' })
         $vaultStart = Get-PASCommonDirectory $vaultItems
         $vaultLimit = Get-PASCommonDirectory @($vaultItems + @('License' | Where-Object { $Media.ContainsKey($_) } | ForEach-Object { Get-PASMediaItemValue $Media[$_] 'Path' }))
         foreach ($pair in @(@('Vault', 'ServerZip'), @('PACLI', 'PACLIZip'), @('DR', 'DisasterRecoveryZip'))) {
@@ -252,12 +251,8 @@ function New-PASDeploymentConfiguration {
             if (-not (Get-PASMediaItemValue $Media[$pair[0]] 'Entry')) { $c.media[$pair[1]] = Get-PASMediaItemValue $Media[$pair[0]] 'Path' }
         }
         if ($Media.ContainsKey('License')) { $c.media.License = Resolve-PASMediaItemPath $Media.License $DataRoot }
-        # The key generator that was chosen is exactly the package that is uploaded (one ZIP with its DLLs).
-        if ($Media.ContainsKey('KeyGen') -and -not $KeysFolder.Trim()) {
-            $c.media.PAKeyGenZip = ConvertTo-PASKeyGenPackagePath -Path (Resolve-PASMediaItemPath $Media.KeyGen $DataRoot) -DataRoot $DataRoot
-        }
+        $c.vault.keysFolder = ''
         if ($KeysFolder.Trim()) {
-            $c.vault.keySource = 'Operator'
             $c.vault.keysFolder = [IO.Path]::GetFullPath($KeysFolder.Trim())
         }
         $mediaMode = if ($VaultMode -eq 'PrimaryDR') { 'PrimaryAndDR' }else { 'Primary' }

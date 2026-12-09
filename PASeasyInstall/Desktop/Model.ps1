@@ -19,7 +19,6 @@ $script:PASUITypeNames = @{
 $script:PASUIMediaNames = [ordered]@{
     Vault = 'Vault server'
     PACLI = 'PACLI (Vault command line)'
-    KeyGen = 'Key generator (PA Key Gen)'
     DR = 'Disaster Recovery'
     PVWA = 'PVWA'
     CPM = 'CPM'
@@ -99,8 +98,7 @@ function New-PASUIState {
         MediaOverridePath = ''
         # A chosen file being read in the background: @{ Kind; Path }.
         MediaPending = $null
-        # The Vault keys: Generate (PAKeyGen makes lab keys on the Vault) or Operator (the keys in KeysFolder).
-        KeySource = 'Generate'
+        # The folder with the operator's own Vault keys; a new Vault is always installed with them.
         KeysFolder = ''
 
         LabName = 'MyPAM'
@@ -388,10 +386,10 @@ function Get-PASUIInputIssues {
         } elseif (-not @($State.MediaItems | Where-Object { $script:PASUIMediaNames.Contains([string]$_.Component) }).Count -and -not $State.MediaManual.Count) {
             [void]$issues.Add('No CyberArk installer was recognised in what you added.')
         }
-        if ($State.KeySource -eq 'Operator') {
+        if ($State.VaultMode -ne 'Existing') {
             $folder = ([string]$State.KeysFolder).Trim().Trim('"')
             if (-not $folder) {
-                [void]$issues.Add('Enter the folder with your Vault keys, or let PAKeyGen generate lab keys.')
+                [void]$issues.Add('Enter the folder with your Vault keys.')
             } elseif (-not (Test-Path -LiteralPath $folder -PathType Container)) {
                 [void]$issues.Add("The keys folder $folder does not exist.")
             }
@@ -774,9 +772,6 @@ function Get-PASUIMediaRows {
                 $detail = 'taken from the ' + $carrier[0] + ' installer'
             }
         }
-        if ($kind -eq 'KeyGen' -and $State.KeySource -eq 'Operator') {
-            $detail = 'not needed: the Vault gets your own keys'
-        }
         $isPart = $script:PASUIMediaParts -contains $kind
         $included = $false
         if ($isPart) {
@@ -926,7 +921,7 @@ function Get-PASUICommandText {
         $command += ' -ExistingVaultAddress ' + [string]$State.ExistingVault
     }
     $command += ' -ControllerAddress ' + [string]$State.Controller + ' -Media $media -SecurityProfile Lab'
-    if ($State.KeySource -eq 'Operator') {
+    if ($State.VaultMode -ne 'Existing') {
         $command += " -KeysFolder '" + ([string]$State.KeysFolder).Trim().Trim('"').Replace("'", "''") + "'"
     }
     if (-not $State.Hardening) {

@@ -294,7 +294,7 @@ function Save-PASUIDevShot {
 
 function New-PASUIDevMedia {
     <# Synthetic installer media for the Mock backend (the same file names the real media has, with a few bytes
-       inside): enough for the media step to find PVWA, CPM, PSM, PSMP and the key generator. No real Vault installer is
+       inside): enough for the media step to find PVWA, CPM, PSM and PSMP, and a VaultKeys folder with four synthetic key files. No real Vault installer is
        needed when the walk adds components to an existing Vault. Returns the folder. #>
     param([string]$Path = '')
     if (-not $Path) {
@@ -306,7 +306,6 @@ function New-PASUIDevMedia {
         'CorePAS/Vault/PACLI-Rls-v15.0.zip' = @('pacli.exe')
         'CorePAS/Vault/Disaster Recovery-Rls-v15.0.zip' = @('setup.exe')
         'CorePAS/Password Vault Web Access/Password Vault Web Access-Rls-v15.0.zip' = @('x')
-        'CorePAS/Vault/PA Key Gen-Rls-v15.0.zip' = @('PAKeyGen.exe', 'libcrypto-3-x64.dll')
         'Privileged Access Manager Self-Hosted_15.0.zip' = @(
             'CorePAS/Central Policy Manager/Central Policy Manager-Rls-v15.0.zip',
             'CorePAS/Privileged Session Manager/Privileged Session Manager-Rls-v15.0.zip',
@@ -337,6 +336,15 @@ function New-PASUIDevMedia {
             [IO.File]::WriteAllText($file, 'synthetic')
         }
     }
+    # Synthetic Vault keys for the "Folder with your Vault keys" box (scenario key keysFolder).
+    $keys = Join-Path $Path 'VaultKeys'
+    $null = New-Item -ItemType Directory -Path $keys -Force
+    foreach ($name in @('server.key', 'recpub.key', 'rndbase.dat', 'recprv.key')) {
+        $file = Join-Path $keys $name
+        if (-not (Test-Path -LiteralPath $file)) {
+            [IO.File]::WriteAllText($file, 'synthetic')
+        }
+    }
     return $Path
 }
 
@@ -363,6 +371,9 @@ function Invoke-PASUIDevSelfTest {
     }
     if (-not $Scenario.ContainsKey('media')) {
         $Scenario.media = New-PASUIDevMedia
+        if (-not $Scenario.ContainsKey('keysFolder')) {
+            $Scenario.keysFolder = Join-Path $Scenario.media 'VaultKeys'
+        }
     }
     if (-not $Scenario.ContainsKey('snapshots')) {
         $Scenario.snapshots = Join-Path $folder 'screens'
