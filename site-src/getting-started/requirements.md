@@ -98,6 +98,13 @@ The files do **not** have to be in one folder. Give the window, or `Get-PASMedia
 file where a part lies. A folder is searched four levels deep. Nothing is unpacked, moved or changed while the
 media is looked through.
 
+!!! note "Keep the media in a short local folder"
+    Put the media in a short folder on a local disk, such as `C:\CyberArkMedia`, not in OneDrive or a deep
+    Downloads folder. Without Windows long paths, Windows cannot read a file whose path is longer than 259
+    characters, and the installers of a 15.2 bundle reach about 170 characters below the folder they are
+    extracted into. Explorer's own ZIP extraction drops such files even when long paths are on. The Media step
+    and the install commands say so when a path is too long or risky.
+
 !!! note "Several copies, damaged packages"
     When several versions of an installer are found, the highest one is used. A package that is not a complete
     ZIP file is marked as damaged and is not used when another copy is there. If the only copy is damaged, the

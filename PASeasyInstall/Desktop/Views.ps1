@@ -775,6 +775,31 @@ function Show-PASUIMediaSources {
         $where.TextTrimming = 'CharacterEllipsis'
         $where.ToolTip = [string]$row.Path
         Add-PASUIChild $what @($where, $note)
+        # A place Windows cannot read (red) or that is risky (amber), with what to do. At most three per row.
+        $issues = @($row.Issues)
+        $shown = 0
+        foreach ($issue in $issues) {
+            if ($shown -ge 3) {
+                break
+            }
+            $brush = 'WarnFg'
+            $text = [string]$issue.Message
+            if ($issue.Level -eq 'Error') {
+                $brush = 'BadFg'
+            }
+            if ($issue.Where) {
+                $place = Get-PASUIShortTail ([string]$issue.Where) 70
+                if ($place -ne [string]$issue.Where) {
+                    $place = '...\' + $place
+                }
+                $text = 'In ' + $place + ': ' + $text
+            }
+            Add-PASUIChild $what @((New-PASUIText $text -Brush $brush -Margin '0,4,0,0'))
+            $shown++
+        }
+        if ($issues.Count -gt $shown) {
+            Add-PASUIChild $what @((New-PASUIText ('And ' + [string]($issues.Count - $shown) + ' more places like these.') 'Hint' -Margin '0,4,0,0'))
+        }
         $remove = New-PASUIButton ('act-media-remove-' + [string]$row.Index) 'Remove' 'Small' -Margin '0' -Label ('Remove ' + [string]$row.Path)
         Add-PASUITableRow $grid $number @($what, $remove)
         $number++

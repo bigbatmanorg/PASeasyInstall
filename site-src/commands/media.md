@@ -19,6 +19,8 @@ Recognises the installers by file name. Folders are searched four levels deep. A
 
 Returns one object per installer with Component, Name, Version, Variant, Path, Entry, Source, Container and Damaged. Damaged is true for a package that is not a complete ZIP file (cut off or damaged); Get-PASMediaSelection does not choose it when another copy is there. Component is Vault, PACLI, DR, KeyGen, PVWA, CPM, PSM, PSMP, HTML5GW, PTA, License, Prerequisite, Unknown, or Missing for a path that does not exist. Entry is the path inside a bundle and empty for a plain file. Variant is the Linux distribution of a PSMP package.
 
+A place that is a problem is returned as Component PathIssue with Level (Error or Warning), Name (the reason) and Message. Errors: TooLong (a path longer than Windows reads without long paths: 259 characters for a file, 247 for a folder; nothing in it is found) and Unreadable (a folder that could not be listed). Warnings: LongFolder (a media path longer than 80 characters: the installers of a bundle, once extracted, need about 170 more) and OneDrive (online-only files, extraction problems). The plan check and the installation refuse a Vault media folder with an error of this kind, with its reason, and print the warnings.
+
 | Parameter | Meaning |
 |---|---|
 | `-Path` | One or more files or folders to look at. |

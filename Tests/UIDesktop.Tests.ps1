@@ -582,6 +582,26 @@ Describe 'Desktop model' {
         @(Get-PASUIMediaSourceRows $state)[0].Missing | Should -BeTrue
         @(Get-PASUIInputIssues $state 'media').Count | Should -Be 1
     }
+    It 'lists the places in an added folder that Windows cannot read, or that are risky, errors first' {
+        $state = New-PASUIState
+        $root = 'C:\Users\someone\OneDrive\Downloads\PAM'
+        $null = Add-PASUIMediaSource -State $state -Paths @($root)
+        $issue = {
+            param($Path, $Name, $Level, $Message)
+            [pscustomobject]@{ Component = 'PathIssue'; Name = $Name; Path = $Path; Entry = ''; Level = $Level; Message = $Message; Damaged = ($Level -eq 'Error') }
+        }
+        $state.MediaItems = @(
+            (& $issue $root 'OneDrive' 'Warning' 'This folder is in OneDrive.'),
+            (& $issue ($root + '\PVWA\InstallationAutomation') 'TooLong' 'Error' 'This path is 300 characters long.')
+        )
+        $state.MediaScanned = $true
+        $issues = @(@(Get-PASUIMediaSourceRows $state)[0].Issues)
+        $issues.Count | Should -Be 2
+        $issues[0].Level | Should -Be 'Error'
+        $issues[0].Where | Should -Be 'PVWA\InstallationAutomation'
+        $issues[1].Where | Should -Be ''
+        Get-PASUIShortTail ('a\' + ('b' * 80) + '\cde') 10 | Should -Be 'cde'
+    }
     It 'keeps the choice of a server for CPM when another lab is picked' {
         $state = New-PASUIState
         $state.Colocate = $false
@@ -657,6 +677,14 @@ Describe 'Desktop screens' {
         Test-PageControl $page 'f-media-override' | Should -BeTrue
         Test-PageControl $page 'act-media-pick-folder' | Should -BeTrue
         $page.Text | Should -Match 'not needed: the Vault gets your own keys'
+    }
+    It 'shows under the folder why Windows cannot read a place in it' {
+        $state = New-PASUIState
+        $root = 'C:\PAM'
+        $null = Add-PASUIMediaSource -State $state -Paths @($root)
+        $state.MediaItems = @([pscustomobject]@{ Component = 'PathIssue'; Name = 'TooLong'; Path = ($root + '\Deep\Folder'); Entry = ''; Level = 'Error'; Message = 'This path is 300 characters long.'; Damaged = $true })
+        $state.MediaScanned = $true
+        (Get-TestPage $state 'media').Text | Should -Match ([regex]::Escape('In Deep\Folder: This path is 300 characters long.'))
     }
     It 'shows the problems and no Install button when the plan is not valid' {
         $state = New-PASUIState

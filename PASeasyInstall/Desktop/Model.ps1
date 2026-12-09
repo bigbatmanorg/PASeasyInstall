@@ -559,6 +559,20 @@ function Remove-PASUIMediaSource {
     }
 }
 
+function Get-PASUIShortTail {
+    # The end of a long path, at most Max characters, cut at a folder boundary when there is one.
+    param([string]$Text, [int]$Max)
+    if ($Text.Length -le $Max) {
+        return $Text
+    }
+    $tail = $Text.Substring($Text.Length - $Max)
+    $cut = $tail.IndexOf([char]92)
+    if ($cut -ge 0 -and $cut -lt $tail.Length - 1) {
+        $tail = $tail.Substring($cut + 1)
+    }
+    return $tail
+}
+
 function Get-PASUIMediaSourceOf {
     # The added folder or file a media item came from: the source that is the file itself or the folder
     # it lies in (the longest match). '' when none matches.
@@ -784,8 +798,9 @@ function Get-PASUIMediaRows {
 }
 
 function Get-PASUIMediaSourceRows {
-    # One row per added folder or file: Index, Path, Count (recognised items in it), Labels (what they are)
-    # and Missing (the path does not exist).
+    # One row per added folder or file: Index, Path, Count (recognised items in it), Labels (what they are),
+    # Missing (the path does not exist) and Issues (places in it Windows cannot read or that are risky: a path
+    # too long for Windows, a long folder, OneDrive), each with Level, Where and Message.
     param([hashtable]$State)
     $rows = New-Object System.Collections.ArrayList
     $sources = @($State.MediaSources)
@@ -794,11 +809,19 @@ function Get-PASUIMediaSourceRows {
         $labels = @()
         $count = 0
         $missing = $false
+        $issues = @()
         foreach ($item in @($State.MediaItems)) {
             $kind = [string]$item.Component
             if ($kind -eq 'Missing' -and [string]$item.Path -ieq $path) {
                 # The installer reports a path that does not exist as an item of its own.
                 $missing = $true
+            }
+            if ($kind -eq 'PathIssue' -and (Get-PASUIMediaSourceOf $State $item) -eq $path) {
+                $where = ''
+                if ([string]$item.Path -ine $path) {
+                    $where = ([string]$item.Path).Substring($path.TrimEnd([char]92).Length).TrimStart([char]92)
+                }
+                $issues += [pscustomobject]@{ Level = [string]$item.Level; Where = $where; Message = [string]$item.Message }
             }
             if (-not $script:PASUIMediaNames.Contains($kind)) {
                 continue
@@ -814,7 +837,9 @@ function Get-PASUIMediaSourceRows {
         }
         # In the order of the result table below.
         $labels = @($script:PASUIMediaNames.Values | Where-Object { $labels -contains [string]$_ })
-        [void]$rows.Add([pscustomobject]@{ Index = $i; Path = $path; Count = $count; Labels = @($labels); Missing = $missing })
+        # Errors first: they explain media that is not found.
+        $issues = @($issues | Sort-Object @{ Expression = { $_.Level -ne 'Error' } }, Where)
+        [void]$rows.Add([pscustomobject]@{ Index = $i; Path = $path; Count = $count; Labels = @($labels); Missing = $missing; Issues = $issues })
     }
     return @($rows)
 }

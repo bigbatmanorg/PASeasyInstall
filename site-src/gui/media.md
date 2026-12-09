@@ -30,6 +30,12 @@ The card **Where the window looks** lists every place you added, with what was f
 or *Nothing recognised here*). **Remove** takes a place out again. A path that does not exist is marked in red,
 so that you can remove it and add the right one.
 
+Below a place the card also says when Windows cannot read part of it, in red: a path longer than 259 characters
+(247 for a folder) while Windows long paths are off, or a folder that could not be listed. Nothing in there is
+found, so move or extract the media to a short folder such as `C:\CyberArkMedia`. In amber it warns about a
+place that is likely to cause trouble: a path longer than 80 characters (the installers of a bundle, once
+extracted, add about 170 characters below it) or a folder inside OneDrive.
+
 ![The places that were added, each with what was found there](../assets/window/04-media-sources.png)
 
 ## What was found

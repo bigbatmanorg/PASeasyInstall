@@ -9,7 +9,13 @@ function Get-PASMediaInventory {
 
     Returns one object per installer with Component, Name, Version, Variant, Path, Entry, Source,
     Container and Damaged. Damaged is true for a package that is not a complete ZIP file (cut off or
-    damaged); Get-PASMediaSelection does not choose it when another copy is there. Component is Vault, PACLI, DR, KeyGen, PVWA, CPM, PSM, PSMP, HTML5GW, PTA, License,
+    damaged); Get-PASMediaSelection does not choose it when another copy is there.
+
+    A place that is a problem is returned as Component PathIssue with Level (Error or Warning), Name (the
+    reason) and Message. Errors: TooLong (a path longer than Windows reads without long paths: 259
+    characters for a file, 247 for a folder; nothing in it is found) and Unreadable (a folder that could not
+    be listed). Warnings: LongFolder (a media path longer than 80 characters: the installers of a bundle,
+    once extracted, need about 170 more) and OneDrive (online-only files, extraction problems). Component is Vault, PACLI, DR, KeyGen, PVWA, CPM, PSM, PSMP, HTML5GW, PTA, License,
     Prerequisite, Unknown, or Missing for a path that does not exist. Entry is the path inside a
     bundle and empty for a plain file. Variant is the Linux distribution of a PSMP package.
     .PARAMETER Path
@@ -30,15 +36,25 @@ function Get-PASMediaInventory {
 
     begin {
         $items = New-Object System.Collections.ArrayList
+        $longPaths = Test-PASLongPathsEnabled
     }
 
     process {
         # Breadth-first walk. Each queue entry is a path and its depth below the path that was given.
         $queue = New-Object System.Collections.Queue
         foreach ($start in $Path) {
-            if ($start) {
-                $queue.Enqueue(@{ Path = $start; Depth = 0 })
+            if (-not $start) {
+                continue
             }
+            foreach ($issue in @(Get-PASMediaRootIssues -Path $start)) {
+                [void]$items.Add($issue)
+            }
+            $tooLong = Get-PASMediaTooLongIssue -Path $start -Folder ($start -notmatch '(?i)\.(zip|xml|exe|key)$') -LongPaths $longPaths
+            if ($tooLong) {
+                [void]$items.Add($tooLong)
+                continue
+            }
+            $queue.Enqueue(@{ Path = $start; Depth = 0 })
         }
         while ($queue.Count) {
             $next = $queue.Dequeue()
@@ -48,9 +64,21 @@ function Get-PASMediaInventory {
                 if ($next.Depth -ge 4) {
                     continue
                 }
-                foreach ($child in @(Get-ChildItem -LiteralPath $current -Force -ErrorAction SilentlyContinue)) {
+                $problems = $null
+                $children = @(Get-ChildItem -LiteralPath $current -Force -ErrorAction SilentlyContinue -ErrorVariable problems)
+                if ($problems) {
+                    # Never drop a folder in silence: say that it could not be read, and why.
+                    $text = 'This folder could not be read completely: ' + ($problems[0].Exception.Message -split "`n")[0]
+                    [void]$items.Add((New-PASMediaPathIssue -Path $current -Reason 'Unreadable' -Level 'Error' -Message $text))
+                }
+                foreach ($child in $children) {
                     # Links and junctions are not followed.
                     if ($child.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                        continue
+                    }
+                    $tooLong = Get-PASMediaTooLongIssue -Path $child.FullName -Folder $child.PSIsContainer -LongPaths $longPaths
+                    if ($tooLong) {
+                        [void]$items.Add($tooLong)
                         continue
                     }
                     $queue.Enqueue(@{ Path = $child.FullName; Depth = $next.Depth + 1 })

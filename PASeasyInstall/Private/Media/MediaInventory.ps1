@@ -28,6 +28,129 @@ $script:PASMediaRules = @(
 )
 $script:PASMediaInstallable = @('Vault', 'PACLI', 'DR', 'KeyGen', 'PVWA', 'CPM', 'PSM', 'PSMP', 'HTML5GW', 'PTA', 'License')
 
+# Windows path limits (MAX_PATH): a file path of at most 259 characters, a folder path of at most 247, unless
+# long paths are turned on (LongPathsEnabled). Without them, Windows PowerShell 5.1 cannot list, hash or open
+# anything deeper: measured on Windows Server 2022, the files are simply "not found".
+$script:PASMaxFilePath = 259
+$script:PASMaxFolderPath = 247
+# A media folder longer than this gets a warning. Measured on the PAM Self-Hosted 15.2 bundle: its installers,
+# once extracted, reach 169 characters below the folder they are extracted into (PSM: 78 + 94), so a folder
+# of more than about 90 characters leaves no room. Explorer's own ZIP extraction ignores long paths even
+# when Windows allows them and drops what does not fit.
+$script:PASMediaFolderWarnLength = 80
+
+function Test-PASLongPathsEnabled {
+    $value = Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' -Name 'LongPathsEnabled' -ErrorAction SilentlyContinue
+    return ($null -ne $value -and [int]$value.LongPathsEnabled -eq 1)
+}
+
+function New-PASMediaPathIssue {
+    # A media inventory item that is not an installer: a place that cannot be read (Level Error) or that is
+    # likely to cause trouble (Level Warning). Name is the reason: TooLong, Unreadable, LongFolder, OneDrive.
+    param([string]$Path, [string]$Reason, [ValidateSet('Error', 'Warning')][string]$Level, [string]$Message)
+    [pscustomobject]@{
+        Component = 'PathIssue'
+        Name = $Reason
+        Version = ''
+        Variant = ''
+        Path = $Path
+        Entry = ''
+        Source = $Path
+        Container = 'File'
+        Damaged = ($Level -eq 'Error')
+        Level = $Level
+        Message = $Message
+    }
+}
+
+function Get-PASMediaTooLongIssue {
+    # The issue for one file or folder that Windows cannot reach because of its length; $null when it can.
+    param([string]$Path, [bool]$Folder, [bool]$LongPaths)
+    $limit = $script:PASMaxFilePath
+    if ($Folder) {
+        $limit = $script:PASMaxFolderPath
+    }
+    if ($LongPaths -or $Path.Length -le $limit) {
+        return $null
+    }
+    $message = 'This path is ' + $Path.Length + ' characters long. Windows reads at most ' + $limit +
+    ' characters here because long paths are not turned on, so what is in it is not found. Move or extract the media to a short folder, such as C:\CyberArkMedia.'
+    return (New-PASMediaPathIssue -Path $Path -Reason 'TooLong' -Level 'Error' -Message $message)
+}
+
+function Get-PASMediaRootIssues {
+    # Warnings about a folder or file that was given as media: a long path, or a place inside OneDrive.
+    param([string]$Path)
+    $issues = @()
+    $full = $Path
+    try {
+        $full = [IO.Path]::GetFullPath($Path)
+    } catch {
+        $full = $Path
+    }
+    if ($full.Length -gt $script:PASMediaFolderWarnLength) {
+        $message = 'This path is ' + $full.Length + ' characters long. The installers of a CyberArk bundle add up to about 170 characters below the folder they are extracted into, and Windows allows 259: extracting here can drop files without a clear error. Use a short folder, such as C:\CyberArkMedia.'
+        $issues += New-PASMediaPathIssue -Path $Path -Reason 'LongFolder' -Level 'Warning' -Message $message
+    }
+    foreach ($root in @($env:OneDrive, $env:OneDriveCommercial, $env:OneDriveConsumer)) {
+        if (-not $root) {
+            continue
+        }
+        $base = $root.TrimEnd([char]92)
+        if ($full -ieq $base -or $full.StartsWith($base + [char]92, [StringComparison]::OrdinalIgnoreCase)) {
+            $message = 'This folder is in OneDrive. Files that are kept only online are downloaded while they are read, and the long paths of OneDrive folders often break extraction. Copy the media to a local folder, such as C:\CyberArkMedia.'
+            $issues += New-PASMediaPathIssue -Path $Path -Reason 'OneDrive' -Level 'Warning' -Message $message
+            break
+        }
+    }
+    return @($issues)
+}
+
+function Get-PASMediaPathIssues {
+    # Every path issue below a media folder or file: the root warnings, then each file or folder that is too
+    # long to be read, or a folder that could not be listed. Walks the whole tree (the media resolver does).
+    param([string]$Path)
+    $issues = New-Object System.Collections.ArrayList
+    foreach ($issue in @(Get-PASMediaRootIssues -Path $Path)) {
+        [void]$issues.Add($issue)
+    }
+    $longPaths = Test-PASLongPathsEnabled
+    $pending = New-Object System.Collections.Stack
+    # A path that is too long cannot even be tested for being a folder: a media file is known by its extension.
+    $isFile = $Path -match '(?i)\.(zip|xml|exe|key)$'
+    $rootIssue = Get-PASMediaTooLongIssue -Path $Path -Folder (-not $isFile) -LongPaths $longPaths
+    if ($rootIssue) {
+        [void]$issues.Add($rootIssue)
+        return @($issues)
+    }
+    if (Test-Path -LiteralPath $Path -PathType Container) {
+        $pending.Push($Path)
+    }
+    while ($pending.Count) {
+        $folder = [string]$pending.Pop()
+        $problems = $null
+        $children = @(Get-ChildItem -LiteralPath $folder -Force -ErrorAction SilentlyContinue -ErrorVariable problems)
+        if ($problems) {
+            $text = 'This folder could not be read completely: ' + ($problems[0].Exception.Message -split "`n")[0]
+            [void]$issues.Add((New-PASMediaPathIssue -Path $folder -Reason 'Unreadable' -Level 'Error' -Message $text))
+        }
+        foreach ($child in $children) {
+            if ($child.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+                continue
+            }
+            $long = Get-PASMediaTooLongIssue -Path $child.FullName -Folder $child.PSIsContainer -LongPaths $longPaths
+            if ($long) {
+                [void]$issues.Add($long)
+                continue
+            }
+            if ($child.PSIsContainer) {
+                $pending.Push($child.FullName)
+            }
+        }
+    }
+    return @($issues)
+}
+
 function Get-PASMediaClassification {
     param([string]$Name)
     foreach ($rule in $script:PASMediaRules) { if ($Name -match $rule.R) { return $rule.C } }

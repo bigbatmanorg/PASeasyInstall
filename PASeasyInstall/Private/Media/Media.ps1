@@ -472,6 +472,14 @@ function Resolve-PASMediaProfile {
     Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
     if ($null -eq $Profile.MediaOverrides) { $Profile.MediaOverrides = @{} }
     $keySource = Get-PASProfileKeySource $Profile
+    # A path Windows cannot read is refused with its reason; without this check its files would only be
+    # "not found". A risky place (long folder, OneDrive) is a warning.
+    foreach ($issue in @(Get-PASMediaPathIssues -Path ([string]$Profile.MediaPath))) {
+        if ($issue.Level -eq 'Error') {
+            throw ('Media path problem at ' + $issue.Path + ': ' + $issue.Message)
+        }
+        Write-Warning ('Media path ' + $issue.Path + ': ' + $issue.Message)
+    }
     $Profile.MediaPath = Resolve-PASMediaPath -SourcePath $Profile.MediaPath -DataRoot $DataRoot
 
     # 0. Keys folder and a PAKeyGen chosen as .exe or folder.
