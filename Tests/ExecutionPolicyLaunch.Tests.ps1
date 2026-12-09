@@ -23,6 +23,7 @@ Describe 'Execution policy on every toolkit-started PowerShell process' {
         $expect = @{
             'PASeasyInstall/Private/Run/Run.ps1' = 2
             'PASeasyInstall/Private/Engine/Detached.ps1' = 1
+            'PASeasyInstall/Private/Engine/Adapters.ps1' = 1
             'PASeasyInstall/Private/Engine/Assets/WindowsDetachedRunner.ps1' = 1
             'PASeasyInstall/Recipes/ActiveDirectory/AD-Task.ps1' = 1
         }

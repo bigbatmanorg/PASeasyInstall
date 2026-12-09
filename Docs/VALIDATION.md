@@ -19,9 +19,16 @@ rolled back to `clean_os_ready` before each run.
   Windows Error Reporting recorded an unhandled `System.NullReferenceException` in
   `PrioritySendDataCollection.ReadOrRegisterCallback` (PowerShell 5.1 remoting) for the controller's process.
   Nothing had been installed; the resume repeated the open uploads (checked by SHA-256) and finished. Run
-  9a7779b8 did the same parallel uploads without a crash. Open: no mitigation yet.
+  9a7779b8 did the same parallel uploads without a crash. Fixed afterwards: uploads run in their own processes.
 - `Resume-PASRun -Wait` returned at once with the old status *Interrupted*, before the new controller had
-  recorded itself; the controller itself ran on. Open.
+  recorded itself; the controller itself ran on. Fixed afterwards: resume returns once the new controller owns
+  the run.
+- Run 1473bb12 checks both fixes, generated keys, same servers and media: three upload processes ran side by
+  side under the controller; the controller was then stopped on purpose during the uploads; the run showed
+  *Interrupted*; `Resume-PASRun -Wait` followed it for 20.5 min and returned *Succeeded*. Keys generated with `/l`,
+  the DR Vault received them, replication and every verify step passed, 16 transfers verified by SHA-256;
+  `Test-PASHealth` Healthy (PVWA, CPM connected, 15.2.4.115). A real remoting crash inside an upload process was
+  not reproduced; the retry after a crash is covered by unit tests only.
 - This closes "a DR Vault with own keys" from the entry below.
 
 ## 2.0.17 + key generation fix, 2026-12-09: a new Vault only, both key sources

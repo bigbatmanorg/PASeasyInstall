@@ -502,8 +502,79 @@ fi
 '@
     return $body.Replace('__DESTINATION__', $RemotePath)
 }
+$script:PASUploadAttempts = 3
+
+function Invoke-PASIsolatedUpload {
+    # Uploads one file to a WinRM target from a child powershell.exe. Windows PowerShell 5.1 remoting can crash
+    # the whole process while it sends data (an unhandled NullReferenceException in
+    # PrioritySendDataCollection.ReadOrRegisterCallback; fixed only in PowerShell 7.3, PowerShell/PowerShell#16683).
+    # Run in the controller, that crash ends every lane of the run; in a child it ends only this upload, which is
+    # then made again (the engine checks the SHA-256 of the result in any case).
+    # Child exit codes: 0 uploaded, 1 an ordinary error (reported, not repeated), anything else a crash.
+    param([hashtable]$Target, [hashtable]$Credentials, [string]$LocalPath, [string]$RemotePath)
+    $exitCode = 0
+    for ($attempt = 1; $attempt -le $script:PASUploadAttempts; $attempt++) {
+        $result = Start-PASUploadProcess -Target $Target -Credentials $Credentials -LocalPath $LocalPath -RemotePath $RemotePath
+        $exitCode = [int]$result.ExitCode
+        if ($exitCode -eq 0) {
+            return
+        }
+        if ($exitCode -eq 1) {
+            throw [string]$result.Error
+        }
+        Write-Verbose ("The upload process for {0} ended with exit code {1} (attempt {2} of {3})" -f $RemotePath, $exitCode, $attempt, $script:PASUploadAttempts)
+    }
+    throw ("The upload of {0} to {1} ended its PowerShell process {2} times (last exit code {3}, a crash of Windows PowerShell remoting). Look at Windows Error Reporting in the Application log of this computer, then resume the run." -f [IO.Path]::GetFileName($LocalPath), [string]$Target.ComputerName, $script:PASUploadAttempts, $exitCode)
+}
+
+function Start-PASUploadProcess {
+    # One child powershell.exe that runs Copy-PASAdapterFile -InProcess. The target travels as CliXml (it holds
+    # no secret), the credentials in a DPAPI envelope only this Windows account can read; both are removed after.
+    # Returns @{ ExitCode; Error }. A child that runs longer than its deadline is stopped (error, no retry).
+    param([hashtable]$Target, [hashtable]$Credentials, [string]$LocalPath, [string]$RemotePath)
+    $work = Join-Path ([IO.Path]::GetTempPath()) ('pas-upload-' + [guid]::NewGuid().ToString('N'))
+    $job = $work + '.xml'
+    $envelope = $work + '.json'
+    $errorFile = $work + '.error'
+    $needed = @{}
+    foreach ($name in @([string](Get-PASValue $Target 'CredentialRef' ''), [string](Get-PASValue $Target 'TransitionCredentialRef' ''))) {
+        if ($name -and $Credentials.ContainsKey($name)) {
+            $needed[$name] = $Credentials[$name]
+        }
+    }
+    try {
+        @{ Target = $Target; LocalPath = $LocalPath; RemotePath = $RemotePath } | Export-Clixml -LiteralPath $job
+        Save-PASEnvelope -Path $envelope -Credentials $needed -Secrets @{}
+        $script = Join-Path $script:PASRoot 'Controllers/Invoke-PASUpload.ps1'
+        $exe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+        $arguments = '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + $script + '" -Job "' + $job + '" -Envelope "' + $envelope + '" -ErrorFile "' + $errorFile + '"'
+        $child = Start-Process -FilePath $exe -ArgumentList $arguments -WindowStyle Hidden -PassThru
+        # Without an open handle, Process.ExitCode of a process started this way can be empty after it ends.
+        $null = $child.Handle
+        # Ten minutes, and two more seconds per MiB (the slowest lab link moved about 1 MiB a second).
+        $seconds = 600 + [int]((Get-Item -LiteralPath $LocalPath).Length / 1MB) * 2
+        if (-not $child.WaitForExit($seconds * 1000)) {
+            Stop-Process -Id $child.Id -Force -ErrorAction SilentlyContinue
+            return @{ ExitCode = 1; Error = "The upload of $([IO.Path]::GetFileName($LocalPath)) did not finish within $seconds seconds and was stopped." }
+        }
+        $message = ''
+        if (Test-Path -LiteralPath $errorFile) {
+            $message = [IO.File]::ReadAllText($errorFile)
+        }
+        if ($child.ExitCode -eq 1 -and -not $message) {
+            $message = 'The upload process failed without saying why.'
+        }
+        return @{ ExitCode = $child.ExitCode; Error = $message }
+    } finally {
+        foreach ($file in @($job, $envelope, $errorFile)) {
+            Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
 function Copy-PASAdapterFile {
-    param([hashtable]$Target, [hashtable]$Credentials, [string]$LocalPath, [string]$RemotePath, [switch]$Download)
+    # -InProcess: upload through this process's own session (the child of Invoke-PASIsolatedUpload does that).
+    param([hashtable]$Target, [hashtable]$Credentials, [string]$LocalPath, [string]$RemotePath, [switch]$Download, [switch]$InProcess)
     if ($Target.Protocol -eq 'Local') {
         if ($Download) { Copy-Item -LiteralPath $RemotePath -Destination $LocalPath -Force }
         else { Copy-Item -LiteralPath $LocalPath -Destination $RemotePath -Force }
@@ -521,6 +592,10 @@ function Copy-PASAdapterFile {
         return
     }
     if (Test-PASWindows) {
+        if (-not $Download -and -not $InProcess) {
+            Invoke-PASIsolatedUpload -Target $Target -Credentials $Credentials -LocalPath $LocalPath -RemotePath $RemotePath
+            return
+        }
         $session = Get-PASConnection $Target $Credentials
         try {
             if ($Download) { Copy-Item -FromSession $session -LiteralPath $RemotePath -Destination $LocalPath -Force -ErrorAction Stop }

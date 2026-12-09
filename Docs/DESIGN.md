@@ -17,7 +17,8 @@ PASeasyInstall/              core module, no dependencies
   Private/Diagnostics        health, logs, diagnostics export
   Recipes/                   scripts executed ON the servers: Vault, WindowsComponent (PVWA, CPM, PSM),
                              LinuxComponent (PSMP), Html5Gateway, Pta, ActiveDirectory
-  Controllers/               Invoke-PASRunController.ps1, entry script of the detached controller process
+  Controllers/               Invoke-PASRunController.ps1, entry script of the detached controller process;
+                             Invoke-PASUpload.ps1, entry script of one upload to a Windows server
   Data/LogSources.json       the product logs Get-PASRunLog may read
   Desktop/                   the window (WPF); calls only the public commands in Backend/Backend.Contract.ps1
 Tools/Build-CommandPages.py  renders site-src/commands/*.md (except index.md) from the comment-based help
@@ -48,6 +49,12 @@ of a workflow. An **attempt** is one execution of a step on the server.
 8. **Step attempt.** A detached step is staged on the server as an attempt folder and started as a **scheduled
    task** (Windows) or a **systemd unit** (Linux). The controller only observes it. If the controller dies, the
    attempt continues and is found again by its id.
+   Uploads to a Windows server (installers, keys) each run in their own short-lived `powershell.exe`
+   (`Invoke-PASIsolatedUpload`, `Controllers/Invoke-PASUpload.ps1`): Windows PowerShell 5.1 remoting can crash
+   the whole process while it sends data (PowerShell/PowerShell#16683, fixed only in PowerShell 7.3), which
+   once ended every lane of a lab run. A crashed upload is made again, at most three times; an upload that
+   reports an error is not. If the controller itself is stopped, an upload process still finishes its one file
+   and then ends; resume the run after it has ended (a second writer to the same file is refused).
 9. **Verify.** Every step has a separate, read-only verify script. Success of the installer process alone is
    never accepted. An upload step marked `Optional` (only upload transfers may be) is skipped and journalled
    when the configuration chose no file for it: the PAKeyGen package when the operator brings own Vault keys
