@@ -386,16 +386,16 @@ function Get-PASUIInputIssues {
         } elseif (-not @($State.MediaItems | Where-Object { $script:PASUIMediaNames.Contains([string]$_.Component) }).Count -and -not $State.MediaManual.Count) {
             [void]$issues.Add('No CyberArk installer was recognised in what you added.')
         }
-        if ($State.VaultMode -ne 'Existing') {
-            $folder = ([string]$State.KeysFolder).Trim().Trim('"')
-            if (-not $folder) {
-                [void]$issues.Add('Enter the folder with your Vault keys.')
-            } elseif (-not (Test-Path -LiteralPath $folder -PathType Container)) {
-                [void]$issues.Add("The keys folder $folder does not exist.")
-            }
+        # The Vault is chosen on the next step, so a missing keys folder is asked for there; a wrong one here.
+        $folder = ([string]$State.KeysFolder).Trim().Trim('"')
+        if ($folder -and -not (Test-Path -LiteralPath $folder -PathType Container)) {
+            [void]$issues.Add("The keys folder $folder does not exist.")
         }
     }
     if ($Screen -eq 'lab') {
+        if ($State.VaultMode -ne 'Existing' -and -not ([string]$State.KeysFolder).Trim().Trim('"')) {
+            [void]$issues.Add('A new Vault needs your Vault keys: enter their folder on the Media step.')
+        }
         if ([string]$State.LabName -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$') {
             [void]$issues.Add('Give the lab a short name: letters, digits, dot, dash or underscore.')
         }

@@ -82,8 +82,10 @@ from `master`). The files are copied to the Vault server, checked there against 
 then placed in `C:\Keys`. Keys that are already in `C:\Keys` are never replaced: the step stops instead. A DR
 Vault gets the same keys from the Primary Vault.
 
-**Next** waits until the folder is given. When you add components to a Vault you already have (the Vault box
-switched off), no keys are needed and the card is not shown.
+Whether the lab gets a new Vault is chosen on the next step, so **Next** does not wait for the folder here; a
+folder that does not exist is refused at once. The Lab step does not let a new Vault go on without the keys
+folder: it asks you to enter it here. When you add components to a Vault you already have, no keys are needed
+and the card is not shown.
 
 ## What is still missing
 
@@ -91,8 +93,8 @@ A box says whether the lab chosen on the next step has everything: *Everything t
 or *Not found yet for the lab that is chosen:* with the parts that are missing. Add the folder or file that
 holds them, or leave those parts out of the lab on the next step.
 
-**Next: lab** goes on as soon as at least one CyberArk installer was recognised and, for a new Vault, the keys folder is given. The Lab step then
-does not let you go on with a component that has no installer. **Back** brings you here again.
+**Next: lab** goes on as soon as at least one CyberArk installer was recognised. The Lab step then
+does not let you go on with a component that has no installer, or with a new Vault without the keys folder. **Back** brings you here again.
 
 If nothing is recognised (*No CyberArk installer was recognised*), the usual cause is an unpacked copy: add the
 folder with the ZIP files as downloaded from CyberArk.

@@ -360,8 +360,10 @@ function Invoke-PASUITestWalk {
         Assert-PASUIShown 'MediaResult' 'your choice' 'the row says that the file was chosen by hand'
     }
     if ($Scenario.PSObject.Properties['keysFolder']) {
+        # The Vault is chosen on the lab step: the media step lets a lab with an existing Vault go on without keys.
+        Assert-PASUITest (-not @(Get-PASUIInputIssues $S 'media').Count) 'the media step does not ask for keys before the Vault is chosen'
         if ($S.VaultMode -ne 'Existing') {
-            Assert-PASUITest (@(Get-PASUIInputIssues $S 'media') -match 'Vault keys').Count 'a new Vault needs the keys folder'
+            Assert-PASUITest (@(Get-PASUIInputIssues $S 'lab') -match 'Vault keys').Count 'a new Vault needs the keys folder'
         }
         Set-PASUITestField 'f-keysfolder' ([string]$Scenario.keysFolder)
         Assert-PASUITest (-not @(Get-PASUIInputIssues $S 'media').Count) 'the keys folder is accepted'

@@ -565,17 +565,27 @@ Describe 'Desktop model' {
         $item.Path | Should -Be $file
         { New-PASUIManualMediaItem -Kind 'Vault' -Path (Join-Path $TestDrive 'nothing.zip') } | Should -Throw '*Not found*'
     }
-    It 'blocks a new Vault until the keys folder is given, and passes it to the installer command' {
+    It 'lets the media step pass without keys (the Vault is chosen later) but refuses a keys folder that does not exist' {
         $state = New-PASUIState
         $null = Add-PASUIMediaSource -State $state -Paths @($media)
         $state.MediaItems = @(Get-PASMediaInventory -Path @($media))
         $state.MediaScanned = $true
         $state.VaultMode | Should -Not -Be 'Existing'
-        @(Get-PASUIInputIssues $state 'media') | Should -Be @('Enter the folder with your Vault keys.')
+        @(Get-PASUIInputIssues $state 'media').Count | Should -Be 0
         $state.KeysFolder = Join-Path $TestDrive 'no-such-keys'
         @(Get-PASUIInputIssues $state 'media') -join ' ' | Should -Match 'does not exist'
         $state.KeysFolder = $script:keys
         @(Get-PASUIInputIssues $state 'media').Count | Should -Be 0
+    }
+    It 'blocks a new Vault on the lab step until the keys folder is given, and passes it to the installer command' {
+        $state = New-PASUIState
+        $null = Add-PASUIMediaSource -State $state -Paths @($media)
+        $state.MediaItems = @(Get-PASMediaInventory -Path @($media))
+        $state.MediaScanned = $true
+        $state.VaultMode | Should -Not -Be 'Existing'
+        @(Get-PASUIInputIssues $state 'lab') | Should -Contain 'A new Vault needs your Vault keys: enter their folder on the Media step.'
+        $state.KeysFolder = $script:keys
+        @(Get-PASUIInputIssues $state 'lab') -join ' ' | Should -Not -Match 'Vault keys'
         Get-PASUICommandText $state | Should -Match ([regex]::Escape("-KeysFolder '" + $script:keys + "'"))
     }
     It 'asks for no keys folder when the lab uses an existing Vault' {
@@ -585,6 +595,7 @@ Describe 'Desktop model' {
         $state.MediaScanned = $true
         $state.VaultMode = 'Existing'
         @(Get-PASUIInputIssues $state 'media').Count | Should -Be 0
+        @(Get-PASUIInputIssues $state 'lab') -join ' ' | Should -Not -Match 'Vault keys'
         Get-PASUICommandText $state | Should -Not -Match 'KeysFolder'
     }
     It 'marks an added path that does not exist' {
