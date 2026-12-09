@@ -50,14 +50,14 @@ use is at your own risk. Read `Docs/DESIGN.md` first: it explains the layout and
 
 ```powershell
 .\Tools\Check-Source.ps1                      # parser, manifest, export list == Public folder (no remote operations)
-.\Tools\Invoke-CITests.ps1                    # Check-Source, then the Pester suite CI runs
+.\Tools\Invoke-CITests.ps1                    # Check-Source, then the Pester suite (run it elevated before a release)
 Invoke-Pester -Path .\Tests                   # Pester 5; some tests are Windows-only
 .\Tools\Build-PortableRelease.ps1             # the Gallery package and the portable ZIP, under .\dist
 ```
 
 Tests share `Tests/TestHelpers.ps1` (repository paths, `Import-PASTestModule`). Private functions are reached with
 `InModuleScope PASeasyInstall { ... }` or `Mock -ModuleName PASeasyInstall`. `Tests/OnTarget/` holds manual checks
-that run on a disposable server; CI does not run them.
+that run on a disposable server; the test suite does not run them. There is no GitHub CI (removed 2026-12-09, owner's decision): tests run locally, the Release workflow only builds and publishes.
 
 Lab and end-to-end tests run on the owner's Proxmox lab: read `.claude/skills/paslab-proxmox/SKILL.md` first
 (VM layout, reset/start/verify with `scripts/paslab.sh`, rebuild). Addresses and the lab password stay outside

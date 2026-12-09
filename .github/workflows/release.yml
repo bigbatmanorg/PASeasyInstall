@@ -2,6 +2,8 @@ name: Release
 
 # Tag vX.Y.Z or vX.Y.Z-rcN to build, create the GitHub release (portable ZIP + SHA256SUMS) and publish
 # the PASeasyInstall module to the PowerShell Gallery.
+# The tests are not run here: they run locally before a release (Tools/Invoke-CITests.ps1 in an elevated shell,
+# and the lab checks in Docs/VALIDATION.md). There is no GitHub workflow for tests.
 # The tag must match ModuleVersion (+ PSData.Prerelease) in PASeasyInstall/PASeasyInstall.psd1.
 #
 # Publishing again: when the Gallery step failed (for example the API key was refused),
@@ -34,13 +36,6 @@ jobs:
         with:
           ref: ${{ inputs.publish_tag || github.ref }}
 
-      - name: Install Pester
-        run: |
-          [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-          Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Force -Scope CurrentUser | Out-Null
-          Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
-          Install-Module Pester -MinimumVersion 5.5.0 -Scope CurrentUser -Force -SkipPublisherCheck
-
       - name: Version
         id: version
         env:
@@ -57,9 +52,6 @@ jobs:
           # ASCII: Windows PowerShell's utf8 encoding writes a BOM, which would corrupt the first output name.
           Add-Content -Path $env:GITHUB_OUTPUT -Encoding ascii -Value "version=$v"
           Add-Content -Path $env:GITHUB_OUTPUT -Encoding ascii -Value ("prerelease=" + ([bool]$pre).ToString().ToLowerInvariant())
-
-      - name: Static check and tests
-        run: .\Tools\Invoke-CITests.ps1 -ResultPath test-results.xml
 
       - name: Build the Gallery package and the portable ZIP
         run: .\Tools\Build-PortableRelease.ps1 -Output dist | Format-List
