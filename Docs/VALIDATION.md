@@ -4,6 +4,26 @@ What was tested on real servers, newest first. Every run started from clean oper
 snapshots), with CyberArk PAM Self-Hosted media supplied locally; no CyberArk file is part of this repository.
 The run journals, lab check results and screenshots are kept by the owner outside the repository.
 
+## 2.0.17 + key generation fix, 2026-12-09: Vault, DR Vault, PVWA with CPM, both key sources
+
+Controller: the owner's Windows 11 workstation (not the lab controller VM), the window's `-SelfTest` walk with the
+Live backend, PAM Self-Hosted 15.2 media. LABVAULT01, LABDRVAULT01 and LABPVWA01 (CPM on the PVWA server) were
+rolled back to `clean_os_ready` before each run.
+
+| Run | Keys | Result |
+| --- | --- | --- |
+| 9a7779b8 | Own (made beforehand with PAKeyGen 15.2): `upload-keygen` skipped, four keys admitted after their SHA-256 matched; the DR Vault received the same keys (`relay-shared-keys`) | Succeeded, 71 steps, 19 min; replication verified three times; lab check Healthy (PVWA, CPM connected, 15.2.4.115) |
+| 495dd62a | Generated: PAKeyGen 15.2 with `/l`, the own-key uploads skipped | Interrupted after 2 min (see below); resumed with `Resume-PASRun`: Succeeded, 77 steps, 21 min in all; replication verified three times; `Test-PASHealth` Healthy (PVWA, CPM connected) |
+
+- Run 495dd62a: the controller process crashed while the three lanes uploaded installers at the same time:
+  Windows Error Reporting recorded an unhandled `System.NullReferenceException` in
+  `PrioritySendDataCollection.ReadOrRegisterCallback` (PowerShell 5.1 remoting) for the controller's process.
+  Nothing had been installed; the resume repeated the open uploads (checked by SHA-256) and finished. Run
+  9a7779b8 did the same parallel uploads without a crash. Open: no mitigation yet.
+- `Resume-PASRun -Wait` returned at once with the old status *Interrupted*, before the new controller had
+  recorded itself; the controller itself ran on. Open.
+- This closes "a DR Vault with own keys" from the entry below.
+
 ## 2.0.17 + key generation fix, 2026-12-09: a new Vault only, both key sources
 
 Background: a run outside the owner's lab failed at `keygen`. PAKeyGen 15.2 had been paired with the 32-bit DLLs
