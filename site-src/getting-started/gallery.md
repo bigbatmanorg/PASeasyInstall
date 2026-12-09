@@ -34,13 +34,23 @@ Get-Help about_PASeasyInstall               # an overview
 
 ## Update and remove
 
+Close the window and every PowerShell window that loaded the module first, and do not update while an
+installation is running. Finish or give up a run that stopped **before** you update: a run is never continued
+with changed scripts (see [Runs and resume](../concepts/durable-runs.md)).
+
+The clean way: remove every installed version, then install the new one.
+
 ```powershell
-Update-Module PASeasyInstall
-Uninstall-Module PASeasyInstall
+Uninstall-Module PASeasyInstall -AllVersions -Force
+Install-Module PASeasyInstall -Scope CurrentUser -Force
+Get-InstalledModule PASeasyInstall          # shows the version now installed
 ```
 
-Your installations keep their journals in `%LOCALAPPDATA%\PASeasyInstall`; an update does not touch them.
-Finish or give up a run that stopped **before** you update: a run is never continued with changed scripts
-(see [Runs and resume](../concepts/durable-runs.md)).
+`Update-Module PASeasyInstall` also works, but keeps the older versions next to the new one. If the module was
+installed with `-Scope AllUsers`, run these from an elevated prompt with `-Scope AllUsers`. To remove it:
+`Uninstall-Module PASeasyInstall -AllVersions`.
+
+Your installations keep their journals in `%LOCALAPPDATA%\PASeasyInstall`; an update or removal does not touch
+them.
 
 Next: [Your first lab](first-lab.md).

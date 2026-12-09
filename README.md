@@ -39,6 +39,21 @@ Install-Module PASeasyInstall -Scope CurrentUser
 Start-PASeasyInstall
 ```
 
+**Upgrade a version you installed before.** First close the window and every PowerShell window that loaded the
+module. Do not upgrade while an installation is running or stopped half-way: finish it, or give it up with
+`Stop-PASRun`, because a run is never continued with changed scripts. Then remove every installed version and
+install the new one:
+
+```powershell
+Uninstall-Module PASeasyInstall -AllVersions -Force
+Install-Module PASeasyInstall -Scope CurrentUser -Force
+Get-InstalledModule PASeasyInstall          # shows the version now installed
+```
+
+If it was installed with `-Scope AllUsers`, run the same from an elevated prompt with `-Scope AllUsers`. The
+journals of your installations (`%LOCALAPPDATA%\PASeasyInstall`) are kept. With the portable ZIP, delete the old
+folder and extract the new ZIP.
+
 **Or without installing anything:** download `PASeasyInstall-<version>-portable.zip` from
 [Releases](https://github.com/bigbatmanorg/PASeasyInstall/releases), run `Unblock-File` on the ZIP, extract it and
 double-click `Start-PASeasyInstall.cmd`.
@@ -209,7 +224,7 @@ What was tested in a lab, and how: [Docs/VALIDATION.md](Docs/VALIDATION.md).
 
 ```powershell
 .\Tools\Check-Source.ps1                    # parser, manifest, export list equals the Public folder
-.\Tools\Invoke-CITests.ps1                  # Check-Source, then the Pester 5 suite that CI runs
+.\Tools\Invoke-CITests.ps1                  # Check-Source, then the Pester 5 suite (run it elevated)
 .\Start-PASeasyInstall.ps1 -Backend Mock    # the window with a simulated installation, no servers needed
 .\Tools\Build-PortableRelease.ps1           # the Gallery package and the portable ZIP, under .\dist
 ```

@@ -1,5 +1,33 @@
 # Release notes
 
+## 2.0.18
+
+- **A new Vault no longer fails at `keygen`.** PAKeyGen 15.2 had been paired with the 32-bit DLLs of another
+  package (exit `0xC0000135`), and 15.2 needs `/l` where older builds take `/d`. PAKeyGen now always travels as one
+  ZIP with its own DLLs, the option is read from PAKeyGen's own usage text, and a failed attempt that wrote no key
+  no longer blocks **Try again**.
+- **Use your own Vault keys.** `-KeysFolder` (window: **Vault keys**, *Use my own keys*) uploads the four key files
+  you made beforehand; they are installed only when their SHA-256 matches the files you chose, never over keys
+  that are already there, and the DR Vault gets the same keys. Tested with a Primary and a DR Vault.
+- **The window fills the screen.** It opens maximized with a navigation on the left (installations, the open
+  installation, the four steps), compact tables for media, servers and plan, and the lab check next to the
+  activity log. In a narrow window the navigation shows only icons and the columns stack.
+- **Media checklist.** One check box per part, **Change...** to use another ZIP, folder or file for a part
+  (**Use found** returns to what the scan found), and a **Vault keys** card.
+- **Media paths Windows cannot read are reported.** A media file past 259 characters (without Windows long
+  paths) was simply "not found". The Media step and the plan check now name such files, and warn about long
+  media folders and OneDrive folders.
+- **The list of missing entries follows the form** on the Servers step, and an installation started in the window
+  is counted in the navigation at once.
+- **An upload crash no longer ends the installation.** Windows PowerShell 5.1 remoting can crash the whole process
+  while it sends a file (a .NET error inside PowerShell, fixed only in PowerShell 7.3). That ended every server's
+  installation of a lab at once. Each upload now runs in its own PowerShell process; a crashed upload is made
+  again, at most three times.
+- **`Resume-PASRun -Wait` follows the resumed installation.** It returned at once with the old status
+  *Interrupted* while the installation went on.
+- Upgrading: see [PowerShell Gallery](getting-started/gallery.md#update-and-remove) for the clean way (remove every
+  version, then install).
+
 ## 2.0.17
 
 - **PTA registers in a lab with two or more PVWAs.** The PTA server gets the certificates of every PVWA as one

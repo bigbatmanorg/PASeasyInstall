@@ -4,6 +4,19 @@ What was tested on real servers, newest first. Every run started from clean oper
 snapshots), with CyberArk PAM Self-Hosted media supplied locally; no CyberArk file is part of this repository.
 The run journals, lab check results and screenshots are kept by the owner outside the repository.
 
+## 2.0.18 release check, 2026-12-09
+
+On the controller VM LABDEPLOY01 (Windows Server 2022, Windows PowerShell 5.1), rolled back to `clean_os_ready`:
+
+- The whole test set (`Tools/Invoke-CITests.ps1`) from a local logon as Administrator: 785 passed, 0 failed,
+  1 skipped (*is read normally when long paths are on*: Windows long paths are off on that server). Run inside a
+  WinRM session instead, three tests fail for reasons of that session only: DPAPI cannot protect the credential
+  envelope there, and a remote administrator's backup privilege lets it list a folder a deny rule protects.
+- The Gallery package folder installed under `Program Files\WindowsPowerShell\Modules` imports by name
+  (2.0.18, 26 commands); the portable ZIP, extracted, walks the window with the Mock backend without a failure.
+- The labs of the two entries below were installed with the same code (plus the release notes and this test
+  change).
+
 ## 2.0.17 + key generation fix, 2026-12-09: Vault, DR Vault, PVWA with CPM, both key sources
 
 Controller: the owner's Windows 11 workstation (not the lab controller VM), the window's `-SelfTest` walk with the
