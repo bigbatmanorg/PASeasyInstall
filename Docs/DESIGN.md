@@ -49,7 +49,15 @@ of a workflow. An **attempt** is one execution of a step on the server.
    task** (Windows) or a **systemd unit** (Linux). The controller only observes it. If the controller dies, the
    attempt continues and is found again by its id.
 9. **Verify.** Every step has a separate, read-only verify script. Success of the installer process alone is
-   never accepted.
+   never accepted. An upload step marked `Optional` (only upload transfers may be) is skipped and journalled
+   when the configuration chose no file for it: the PAKeyGen package when the operator brings own Vault keys
+   (`vault.keySource = Operator`, `vault.keysFolder`), or those key files when PAKeyGen generates the keys.
+   PAKeyGen always travels as one ZIP with its own DLLs (`Media.ps1`: never an executable paired with DLLs of
+   another package); the recipe reads the option it needs (`/d` or `/l`) from its usage text. Own keys are
+   uploaded to a staging folder (`PackagesRoot\OperatorKeys`), never into the Keys folder: the `keygen` step
+   creates them there (create-only) after their SHA-256 matched the files chosen on the controller, so an upload
+   can never replace keys that already exist. A PAKeyGen failure that wrote no file removes its own claim, so
+   Retry is safe; a retry with another PAKeyGen package replaces the earlier tool extraction.
 10. **Journal.** Before dispatch and after every outcome the engine writes the step state to `state.json` and an
     event to `events.jsonl`. `Get-PASRun` and the window only read these files.
 11. **Domain GPOs** (a new forest only) run last, and only when everything before succeeded.

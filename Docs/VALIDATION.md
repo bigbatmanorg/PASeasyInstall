@@ -4,6 +4,28 @@ What was tested on real servers, newest first. Every run started from clean oper
 snapshots), with CyberArk PAM Self-Hosted media supplied locally; no CyberArk file is part of this repository.
 The run journals, lab check results and screenshots are kept by the owner outside the repository.
 
+## 2.0.17 + key generation fix, 2026-12-09: a new Vault only, both key sources
+
+Background: a run outside the owner's lab failed at `keygen`. PAKeyGen 15.2 had been paired with the 32-bit DLLs
+of the Vault Ansible Role (exit `0xC0000135`, a DLL not found), and 15.2 rejects the `/d` option of older builds.
+Every retry then stopped at the claim the failed attempt had left. The fix ships PAKeyGen as one ZIP, reads `/d`
+or `/l` from its usage text, withdraws the claim when PAKeyGen wrote nothing, and adds own keys (`-KeysFolder`).
+
+The Vault server (LABVAULT01, Windows Server 2022) was rolled back to `clean_os_ready` before each run. The media
+was the PAM Self-Hosted 15.2 bundle (Vault 15.2.5.158, PA Key Gen 15.2).
+
+| Run | How | Keys | Result |
+| --- | --- | --- | --- |
+| 4364ff1f | The window, `-SelfTest` walk with the Live backend: the media checklist, only the Vault included | Generated: `upload-keygen` sent the 15.2 package, `keygen` ran PAKeyGen with `/l`, the own-key uploads were skipped | Succeeded, 24 of 24 steps, 8 min; `verify-primary` signed in with PACLI |
+| 0df4ee22 | `Install-PASVault -KeysFolder` (keys made beforehand with PAKeyGen 15.2 on the controller) | Own: `upload-keygen` skipped, four keys staged, admitted after their SHA-256 matched | Succeeded, 25 steps, 8 min; `verify-primary` signed in with PACLI |
+
+- The window's lab check reports that it cannot check a lab without a PVWA, because it asks the Vault through
+  PVWA. This limit existed before this change. The Vault itself was verified by `verify-primary`.
+- Elevated unit tests (key generation, Vault workspace, protected folders, media, optional uploads) ran on the
+  controller: 88 passed, 0 failed.
+- Not covered by a lab run: a DR Vault with own keys (unit tests only), the retry after a failed PAKeyGen run, and
+  PAKeyGen 14.2 or 15.0 on a server (the `/d` path; the usage probe is unit-tested).
+
 ## 2.0.12, 2026-11-24: the owner's MyPAM lab, with and without a new AD forest
 
 Controller LABDEPLOY01, PAM 15.2, servers rolled back to `clean_os_ready` before each run. The lab file is the

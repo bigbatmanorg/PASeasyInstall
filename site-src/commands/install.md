@@ -71,7 +71,7 @@ Installs a CyberArk Primary Vault, or a Primary and DR Vault pair, on servers yo
 
 Installs and hardens the Primary Vault on -ComputerName. With -DRComputerName a DR Vault is installed on a second server in the same run and replication is verified. A DR Vault can only be installed together with a new Primary Vault: adding DR to a Vault that already exists is not supported.
 
-The installer media (Vault server, PACLI, for DR the Disaster Recovery package, license, recovery public key, VC++ runtimes) is looked up in -MediaPath by file name. Get-PASMediaInventory shows what is recognised there.
+The installer media (Vault server, PACLI, PA Key Gen, for DR the Disaster Recovery package, license, VC++ runtimes) is looked up in -MediaPath by file name. Get-PASMediaInventory shows what is recognised there. The Vault keys are generated with PAKeyGen (lab keys), unless -KeysFolder gives your own keys.
 
 The command validates everything first and asks for confirmation. Only then it asks for what you did not pass: the Windows account of each server and the Vault passwords. With -WhatIf nothing is asked and nothing is contacted. The installation runs in a detached controller process and keeps running when you close the console. The command returns the run id; follow the run with Wait-PASRun or Get-PASRun, or use -Wait.
 
@@ -81,7 +81,7 @@ Passwords are kept in memory only. They are never written to a file, a log or a 
 |---|---|
 | `-ComputerName` | IP address or DNS name of the server that becomes the Primary Vault. A dedicated Windows server that is not a domain member. |
 | `-DRComputerName` | IP address or DNS name of the server that becomes the DR Vault. Leave it out for a Primary only. |
-| `-MediaPath` | Folder that holds the CyberArk Vault installer media: the full bundle ZIP, or the Server, PACLI, Disaster Recovery and "Vault Ansible Role" ZIPs, with license.xml, recpub.key and the VC++ runtimes. |
+| `-MediaPath` | Folder that holds the CyberArk Vault installer media: the full bundle ZIP, or the Server, PACLI, Disaster Recovery, "PA Key Gen" and "Vault Ansible Role" ZIPs, with license.xml and the VC++ runtimes. |
 | `-ControllerAddress` | IPv4 address of this controller as the Vault servers see it. The hardened Vault firewall is opened for it. Default: the local address that routes to -ComputerName. |
 | `-Name` | Name of the environment (letters, digits, dot, dash, underscore). Runs are listed under it. Default: MyPAM. |
 | `-Credential` | Local administrator of the Primary Vault server. Asked for when missing. The default account name is Administrator; to use another account pass it here. |
@@ -92,7 +92,8 @@ Passwords are kept in memory only. They are never written to a file, a log or a 
 | `-LabPassword` | One password for every server account and every Vault password. Only with -SecurityProfile Lab. |
 | `-SecurityProfile` | Secure (default): WinRM over HTTPS with a trusted certificate, no RDP to the hardened Vault. Lab: accepts self-signed WinRM certificates and keeps RDP from the controller to the Vault open. Every lab deviation is listed as a warning. Only the Lab profile was tested; Secure is not qualified. |
 | `-LicenseFile` | Vault license (.xml). Default: the license found in -MediaPath. |
-| `-RecoveryPublicKey` | Recovery public key file (recpub.key), or the folder that contains it. Default: the key found in -MediaPath. |
+| `-KeysFolder` | Install the Vault with your own keys instead of generated lab keys: the folder with server.key, recpub.key and rndbase.dat (operator keys) and recprv.key (master key), or a folder with operator and master subfolders as PAKeyGen writes them. The files are uploaded to C:\Keys on the Vault server. |
+| `-RecoveryPublicKey` | No longer used: a recpub.key alone never reached the Vault. Use -KeysFolder for your own keys. |
 | `-Wait` | Shows the progress until the run ends and returns the final run (see Wait-PASRun). |
 | `-PlanOnly` | Validates the input and returns the plan. Asks nothing and contacts no server. |
 

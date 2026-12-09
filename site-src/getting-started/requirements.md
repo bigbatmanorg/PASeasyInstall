@@ -82,10 +82,11 @@ PASeasyInstall recognises the files by their names:
   `Password Vault Web Access-Rls-...zip`, `Central Policy Manager-Rls-...zip`,
   `Privileged Session Manager-Rls-...zip`, `PrivilegedSessionManagerSSHProxy-<distribution>-...zip`,
   `HTML5 Gateway-Rls-...zip`, `PTA-Installer-Rls-...zip`.
-- **For a new Vault also the `Vault Ansible Role` ZIP** (it is inside the big ZIP). The key generator and the
-  response file templates of the Vault come from it.
+- **For a new Vault also the `PA Key Gen` and `Vault Ansible Role` ZIPs** (both are inside the big ZIP). PAKeyGen
+  generates the Vault keys; the response file templates of the Vault come from the role.
 - **`license.xml`**, your Vault license.
-- **`recpub.key`**, the recovery *public* key of your operator keys.
+- **Optional: your own Vault keys** (`server.key`, `recpub.key`, `rndbase.dat`, `recprv.key`). Without them
+  PAKeyGen generates lab keys on the Vault server.
 - **The Visual C++ runtimes** for the Vault (`VC_redist.x64.exe`, `VC_redist.x86.exe`). They are taken from the
   CPM, PVWA or PSM package when one of them is in the media. Only a lab with no such package needs the two files
   as well.

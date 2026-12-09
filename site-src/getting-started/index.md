@@ -11,8 +11,8 @@ Have three things ready:
 2. **Freshly installed servers** the controller can reach: Windows Server 2022 for the Vault, PVWA, CPM and PSM;
    Linux for PSM for SSH, the HTML5 Gateway and PTA. See [Requirements](requirements.md) and
    [Preparing servers](../servers/index.md).
-3. **Your own CyberArk media**: the PAM Self-Hosted download, your `license.xml` and the recovery public key
-   (`recpub.key`). PASeasyInstall contains no CyberArk file and no license.
+3. **Your own CyberArk media**: the PAM Self-Hosted download and your `license.xml`. PASeasyInstall contains no
+   CyberArk file and no license.
 
 ## Get PASeasyInstall
 

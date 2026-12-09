@@ -1,6 +1,6 @@
 # Step 1: Media
 
-*Where is the installer media?* Say where your CyberArk download, your license file and your keys lie.
+*Where is the installer media?* Say where your CyberArk download and your license file lie, and where the Vault keys come from.
 
 ![The Media step before anything is added](../assets/window/03-media-empty.png)
 
@@ -15,8 +15,7 @@ You do not have to sort anything, and nothing has to be in one folder or one ZIP
 lies, one after the other, for example:
 
 - the folder with the download from CyberArk (the one big ZIP, or the separate ZIPs);
-- the folder with `license.xml`;
-- the folder with your operator keys (`recpub.key`).
+- the folder with `license.xml`.
 
 After every **Add** the window looks through all places again. That takes a few seconds; the window says
 *Looking for installers* meanwhile and stays usable. A folder is searched four levels deep. ZIP files are looked
@@ -38,24 +37,45 @@ so that you can remove it and add the right one.
 The card **What was found** has one line per part: *found* or *not found*, what it is with its version and file
 name, and where it was found (the place you added, and the ZIP it lies inside).
 
+- **The check box in front of a part** includes it in the lab or leaves it out: the Vault (off: you add
+  components to a Vault you already have), Disaster Recovery, PVWA, CPM, PSM, PSMP, the HTML5 Gateway and PTA.
+  On the Lab step you can still set how many of each.
+- **Include every part that was found** switches on every part that has an installer.
+- **Change...** uses another file for that line: type or paste its path and press **Use this file**, or press
+  **Choose a file...** (for the key generator also **Choose a folder...**, for an unpacked PAKeyGen folder).
+  The line then says *your choice*. Your choice stays when the window looks through the media again; **Use
+  found** goes back to what the window found.
+
 ![The table of what was found, with the place of every part](../assets/window/05-media-found.png)
 
 The window looks for:
 
 | Part | File |
 |---|---|
-| Vault server, PACLI, key generator, Disaster Recovery | from the big ZIP, or `Server-Rls-...zip`, `PACLI-Rls-...zip`, `Disaster Recovery-Rls-...zip` and `Vault Ansible Role-Rls-...zip` |
+| Vault server, PACLI, Disaster Recovery | from the big ZIP, or `Server-Rls-...zip`, `PACLI-Rls-...zip` and `Disaster Recovery-Rls-...zip` |
+| Key generator | `PA Key Gen-Rls-...zip` (in the big ZIP), or an unpacked folder with `PAKeyGen.exe` and its DLLs |
 | PVWA, CPM, PSM | `Password Vault Web Access-Rls-...zip`, `Central Policy Manager-Rls-...zip`, `Privileged Session Manager-Rls-...zip` |
 | PSMP | `PrivilegedSessionManagerSSHProxy-<distribution>-Intel64-Rls-...zip` |
 | HTML5 Gateway, PTA | `HTML5 Gateway-Rls-...zip`, `PTA-Installer-Rls-...zip` |
 | Vault license | `license.xml` |
-| Recovery public key | `recpub.key`, from your operator keys |
 | Visual C++ runtimes for the Vault | `VC_redist.x64.exe`, `VC_redist.x86.exe`; also taken from the PVWA, CPM or PSM package |
 
-When several versions of a part are found, the highest version is used, but a package that is not a complete
-ZIP file (cut off or damaged) is not used when another copy is there. Its line then says *Not used, because
-damaged*; when it is the only copy it says *DAMAGED* and you should download it again. The window has no other
-way to pick a file; see also [HTML5 Gateway: media](../components/html5gw.md#media).
+When several versions of a part are found, the highest version is used, and the key generator of the same
+release as the Vault server. A package that is not a complete ZIP file (cut off or damaged) is not used when
+another copy is there. Its line then says *Not used, because damaged*; when it is the only copy it says
+*DAMAGED* and you should download it again. Use **Change...** to pick another file; see also
+[HTML5 Gateway: media](../components/html5gw.md#media).
+
+## Vault keys
+
+For a new Vault the card **Vault keys** offers two choices:
+
+- **Generate lab keys** (the default): PAKeyGen makes new keys on the Vault server. Nothing to prepare.
+- **Use my own keys**: type or choose the folder with your keys. It holds `server.key`, `recpub.key`,
+  `rndbase.dat` and `recprv.key`, or the `operator` and `master` folders as PAKeyGen writes them. The files are
+  copied to the Vault server, checked there against the files you chose, and only then placed in `C:\Keys`.
+  Keys that are already in `C:\Keys` are never replaced: the step stops instead. The key generator is then not
+  needed.
 
 ## What is still missing
 

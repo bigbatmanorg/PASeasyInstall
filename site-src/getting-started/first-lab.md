@@ -41,8 +41,8 @@ More, and how to test a server by hand: [Server prerequisites](../servers/prereq
 
 ## 2. Put the media on the controller
 
-Copy your CyberArk download, `license.xml` and `recpub.key` to the controller. They can lie in different
-folders, for example `D:\CyberArkMedia` for the download and `D:\Licenses` for the license and the key.
+Copy your CyberArk download and `license.xml` to the controller. They can lie in different folders, for example
+`D:\CyberArkMedia` for the download and `D:\Licenses` for the license.
 
 ## 3. Open the window
 
@@ -61,12 +61,13 @@ it.
 ### 1. Media
 
 Type the path of the folder with your download into **Path of a folder or a file** and press **Add**, or use
-**Choose a folder...** or **Choose files...**. Add the folder with the license and the key the same way.
+**Choose a folder...** or **Choose files...**. Add the folder with the license the same way.
 
 The window lists every place under **Where the window looks**, with what it found there, and below it **What
-was found**: one line per part (Vault server, PACLI, PVWA, CPM, PSM, PSMP, license, recovery key, ...) with
-*found* or *not found*, its version and where it lies. When every part of the chosen lab is there, it says
-**Everything the chosen lab needs was found.**
+was found**: one line per part (Vault server, PACLI, key generator, PVWA, CPM, PSM, PSMP, license, ...) with
+*found* or *not found*, its version and where it lies, a check box that includes the part in the lab and
+**Change...** to use another file. When every part of the chosen lab is there, it says **Everything the chosen
+lab needs was found.** The card **Vault keys** below it keeps **Generate lab keys** for a first lab.
 
 ![The Media step with several places added and the parts that were found in them](../assets/window/05-media-found.png)
 
