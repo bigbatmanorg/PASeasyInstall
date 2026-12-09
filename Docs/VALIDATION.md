@@ -4,6 +4,19 @@ What was tested on real servers, newest first. Every run started from clean oper
 snapshots), with CyberArk PAM Self-Hosted media supplied locally; no CyberArk file is part of this repository.
 The run journals, lab check results and screenshots are kept by the owner outside the repository.
 
+## 2.0.19 (key generation removed), 2026-12-09: Vault and DR Vault with the operator's own keys
+
+Controller: the owner's Windows 11 workstation, `Install-PASVault -KeysFolder` from the command line, PAM
+Self-Hosted 15.2 media; the keys were made beforehand by the owner and given as a folder (`operator\server.key`,
+`recpub.key`, `rndbase.dat`, `master\recprv.key`). LABVAULT01 and LABDRVAULT01, Windows Server 2022.
+
+| Run | Result |
+| --- | --- |
+| fc47aa4d | Succeeded, 52 steps, 0 errors, 21 min. The four key uploads were checked by SHA-256 on the Vault; `install-keys` admitted them with a protected receipt; the DR Vault received the same keys (`relay-shared-keys`). Both Vault Servers installed (setup.log ResultCode=0) and hardened; `verify-primary`: 4 services running, server-up record of the current boot, PACLI login; DR replication observed three times, the last with the test Safe |
+
+- `Test-PASHealth` was not run: it needs a PVWA, and this lab has none.
+- The Vault's log reports itself as `Server 15.0.0 (15.0.0.76)`.
+
 ## 2.0.18 release check, 2026-12-09
 
 On the controller VM LABDEPLOY01 (Windows Server 2022, Windows PowerShell 5.1), rolled back to `clean_os_ready`:

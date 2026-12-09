@@ -1,5 +1,17 @@
 # Release notes
 
+## 2.0.19
+
+- **PASeasyInstall no longer generates Vault keys.** PAKeyGen support is removed: no PA Key Gen package is looked
+  for, uploaded or run, and the `keygen` step is gone. A new Vault (and its DR Vault) is always installed with your
+  own keys, made beforehand: `Install-PASVault -KeysFolder` (now required), `New-PASLabConfiguration -KeysFolder`,
+  or in the window the **Vault keys** folder on the Media step. The step that puts them into `C:\Keys` is now
+  called `install-keys`; it checks each file's SHA-256 against the file you chose and never writes over keys that
+  are already there.
+- **Breaking:** a saved lab file with `vault.keySource = Generate`, or a new Vault without `vault.keysFolder`, is
+  refused by the configuration check with a message that says what to set. `keySource = Operator` from older lab
+  files is still read. A Vault installed earlier with generated keys keeps passing its checks.
+
 ## 2.0.18
 
 - **A new Vault no longer fails at `keygen`.** PAKeyGen 15.2 had been paired with the 32-bit DLLs of another
