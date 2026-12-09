@@ -135,6 +135,36 @@ function Assert-PASEnvironmentNotRunning {
         throw "Environment '$Name' is being deployed right now by run $($live[0].id) (controller process $($live[0].controllerPid)). Wait for it, or stop it with Stop-PASRun -RunId $($live[0].id) -Force."
     }
 }
+function Wait-PASControllerHandover {
+    # A controller that was just started writes its process id and start time into run.json once it holds the run
+    # lock. Until then the record still shows the previous outcome (for a resumed run: Interrupted, Failed, ...).
+    # Returns $true when the started controller has written itself in; $false when that process ended first or
+    # the deadline passed (the record then shows what really happened, or the old outcome).
+    param(
+        [string]$RunId,
+        [string]$DataRoot,
+        [int]$ControllerPid,
+        [datetime]$StartedAfterUtc,
+        [int]$TimeoutSeconds = 60
+    )
+    $path = Join-Path (Get-PASRunDirectory $RunId $DataRoot) 'run.json'
+    $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+    while ($true) {
+        $raw = Read-PASJson $path
+        $stamp = [string](Get-PASValue $raw 'controllerStartedUtc' '')
+        if ($raw -and [int](Get-PASValue $raw 'controllerPid' 0) -eq $ControllerPid -and $stamp -and
+            [datetime]::Parse($stamp).ToUniversalTime() -ge $StartedAfterUtc) {
+            return $true
+        }
+        if (-not (Get-Process -Id $ControllerPid -ErrorAction SilentlyContinue)) {
+            return $false
+        }
+        if ([DateTime]::UtcNow -ge $deadline) {
+            return $false
+        }
+        Start-Sleep -Milliseconds 200
+    }
+}
 function Wait-PASControllerCompletion {
     param(
         [string]$RunId,
@@ -445,6 +475,12 @@ function Resume-PASDeployment {
         if ($spawn.ReturnValue -ne 0 -or -not $spawn.ProcessId) {
             if (Test-Path -LiteralPath $envelope) { Remove-Item -LiteralPath $envelope -Force -ErrorAction SilentlyContinue }
             throw "Cannot start the resume controller: Win32_Process.Create=$($spawn.ReturnValue)"
+        }
+        # Return only once the new controller owns the run: until then the record shows the old outcome, and a
+        # caller that follows the run (Resume-PASRun -Wait) would take it for the end of this resume.
+        if (-not $consoleChild -and
+            -not (Wait-PASControllerHandover -RunId $RunId -DataRoot $DataRoot -ControllerPid ([int]$spawn.ProcessId) -StartedAfterUtc $launchAfter)) {
+            Write-Warning "The resume controller (process $($spawn.ProcessId)) has not taken over run $RunId. Get-PASRun -RunId $RunId shows the state of the run."
         }
     }
     if ($consoleChild) { Wait-PASControllerCompletion -RunId $RunId -DataRoot $DataRoot -ControllerPid ([int]$spawn.ProcessId) -ControllerStartedAfterUtc $launchAfter }
