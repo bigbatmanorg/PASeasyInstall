@@ -231,12 +231,18 @@ Describe 'Deployment composition' {
             Should -Be 0
         $script:c.media.ServerZip | Should -Match 'Server-Rls-v15.0.zip$'
     }
-    It 'records the lab deviations a template-built lab needs, and none in Secure' {
+    It 'records the lab deviations a template-built lab needs, and no RDP policy or hardening by default' {
+        # 3.0: every configuration is a lab configuration (a "Secure" profile is accepted and treated as Lab);
+        # no Vault RDP policy; the vendor hardening is off unless -Hardening is given.
         $o = $script:c.security.overrides
-        foreach ($k in 'WinRM.SkipCACheck', 'WinRM.SkipCNCheck', 'Vault.AllowRDP', 'CPM.AllowPinnedLeafTrust') { $o[$k] | Should -BeTrue }
-        $secure = New-LabConfig -Profile Secure
-        @($secure.security.overrides.Keys).Count | Should -Be 0
-        @($secure.components | Where-Object { $_.type -eq 'CPM' })[0].options.Contains('pvwaTrustFrom') | Should -BeFalse
+        foreach ($k in 'WinRM.SkipCACheck', 'WinRM.SkipCNCheck', 'CPM.AllowPinnedLeafTrust') { $o[$k] | Should -BeTrue }
+        $o.Contains('Vault.AllowRDP') | Should -BeFalse
+        $script:c.security.profile | Should -Be 'Lab'
+        [bool]$script:c.execution.hardening | Should -BeFalse
+        foreach ($type in 'Vault', 'PVWA', 'CPM', 'PSM') { $o[$type + '.ApplyHardening'] | Should -BeFalse }
+        $legacy = New-LabConfig -Profile Secure
+        $legacy.security.profile | Should -Be 'Lab'
+        $legacy.controllerAddress | Should -Be ''
     }
     It 'wires PVWA lab certificate, CPM pinning and PSMP EULA and SSH identity' {
         $pvwa = @($script:c.components | Where-Object { $_.type -eq 'PVWA' })[0]
@@ -646,14 +652,17 @@ Describe 'Desktop model' {
         Set-PASUIPreset $state 'standard'
         Get-PASUIEstimateMinutes $state | Should -BeIn (18..24)
     }
-    It 'adds -SkipHardening to the PowerShell equivalent only when hardening is switched off' {
+    It 'adds -Hardening to the PowerShell equivalent only when hardening is switched on' {
         $state = New-PASUIState
         Set-PASUIPreset $state 'starter'
         $state.MediaPath = 'D:\Media'
         $state.KeysFolder = 'D:\VaultKeys'
-        Get-PASUICommandText $state | Should -Not -Match 'SkipHardening'
-        $state.Hardening = $false
-        Get-PASUICommandText $state | Should -Match ([regex]::Escape("-SecurityProfile Lab -KeysFolder 'D:\VaultKeys' -SkipHardening"))
+        $state.Hardening | Should -BeFalse
+        $text = Get-PASUICommandText $state
+        $text | Should -Not -Match 'Hardening'
+        $text | Should -Not -Match 'ControllerAddress|SecurityProfile'
+        $state.Hardening = $true
+        Get-PASUICommandText $state | Should -Match ([regex]::Escape("-KeysFolder 'D:\VaultKeys' -Hardening"))
     }
     It 'writes the PowerShell equivalent without any password' {
         $state = New-PASUIState
@@ -750,9 +759,11 @@ Describe 'Desktop screens' {
     It 'keeps advanced settings out of the simple view' {
         $state = New-PASUIState
         Set-PASUIPreset $state 'standard'
-        Test-PageControl (Get-TestPage $state 'servers') 'f-controller' | Should -BeFalse
+        Test-PageControl (Get-TestPage $state 'servers') 'f-hardening' | Should -BeFalse
         $state.Advanced = $true
-        Test-PageControl (Get-TestPage $state 'servers') 'f-controller' | Should -BeTrue
+        Test-PageControl (Get-TestPage $state 'servers') 'f-hardening' | Should -BeTrue
+        # 3.0: no address of this computer is asked, not even in the Advanced view.
+        Test-PageControl (Get-TestPage $state 'servers') 'f-controller' | Should -BeFalse
     }
     It 'lists the four steps in the navigation once a lab is started, and lets only the reached ones be pressed' {
         $script:S = New-PASUIState
@@ -865,7 +876,7 @@ Describe 'Desktop window (simulated installation)' -Skip:($env:OS -ne 'Windows_N
             # without the vendor hardening, which the review step and the confirmation must say.
             $extra = Join-Path $TestDrive 'extra-media'
             New-TestZip (Join-Path $extra 'PTA-Installer-Rls-v15.2.2.zip') @('pta_installer.sh')
-            @{ media = $media; removedMedia = $extra; labName = 'SelfTest'; preset = 'custom'; existingVault = '192.0.2.5'; keysFolder = $script:keys; advanced = $true; hardening = $false; forgetAccounts = $true } |
+            @{ media = $media; removedMedia = $extra; labName = 'SelfTest'; preset = 'custom'; existingVault = '192.0.2.5'; keysFolder = $script:keys; advanced = $true; forgetAccounts = $true } |
                 ConvertTo-Json | Set-Content -LiteralPath $scenario -Encoding UTF8
             $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + (Join-Path $uiRoot 'App.ps1') + '"'), '-Backend', 'Mock',
                 '-StartDirectory', ('"' + $TestDrive + '"'), '-SelfTest', ('"' + $scenario + '"'))

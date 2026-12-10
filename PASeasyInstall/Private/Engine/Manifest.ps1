@@ -30,6 +30,16 @@ function Get-PASWorkflowPlan {
     if ($protocol -eq 'Local' -and $runtime -eq 'Bash') { throw 'Local Bash runtime is not supported; use SSH' }
     if (-not $target.Contains('Runtime')) { $target['Runtime'] = $runtime }
     $steps = @(Get-PASValue $wf 'Steps' @())
+    # A primary/DR workflow shares the original vendor data definitions; only
+    # functional steps are emitted when hardening is not requested.
+    $vaultSettings = Get-PASValue (Get-PASValue $inventory 'Values' @{}) 'Settings' @{}
+    if ($vaultSettings -and $vaultSettings.Contains('Hardening')) {
+        $steps = @($steps | Where-Object { $_.Id -notin @('management-endpoint','hardening-services') })
+        if ([bool](Get-PASValue $vaultSettings.Hardening 'Skip' $true)) {
+            $steps = @($steps | Where-Object { $_.Id -notmatch '^(harden-|hardening-)' })
+        }
+    }
+
     if ($steps.Count -eq 0) { throw "Workflow '$name' has no steps" }
     $ids = @{}
     $digestFiles = @($wfFile, $invFile)

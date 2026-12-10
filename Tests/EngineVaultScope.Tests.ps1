@@ -59,6 +59,12 @@ Describe 'Engine authenticated-step boundaries (transport fixtures, no vendor ex
                 Evidence = @()
             } }
         Mock Get-PASDetachedStatus -ModuleName PASeasyInstall { @{state = 'Succeeded'; workerActive = $false } }
+        # 3.0: before a registration the engine checks TCP 1858 from the component host (a short probe).
+        $global:PAeasyEngineOperationFixture.Probes = (New-Object System.Collections.ArrayList)
+        Mock Invoke-PASAdapterCommand -ModuleName PASeasyInstall {
+            [void]$global:PAeasyEngineOperationFixture.Probes.Add([string]$Code)
+            @{Ok = $true; Terminal = $null; Output = '' }
+        }
         # The Vault lock is a named mutex (Locks.ps1). The fixture records who holds it.
         Mock Enter-PASVaultLock -ModuleName PASeasyInstall {
             $global:PAeasyEngineOperationFixture.Held | Should -BeFalse
@@ -107,6 +113,8 @@ Describe 'Engine authenticated-step boundaries (transport fixtures, no vendor ex
         $global:PAeasyEngineOperationFixture.Released | Should -Be 1
         $global:PAeasyEngineOperationFixture.Held | Should -BeFalse
         Should -Invoke Enter-PASVaultLock -ModuleName PASeasyInstall -Times 1
+        $global:PAeasyEngineOperationFixture.Probes.Count | Should -Be 1
+        $global:PAeasyEngineOperationFixture.Probes[0] | Should -Match "BeginConnect\('192\.0\.2\.99', 1858"
     }
     It 'releases a completed registration even when a later OS step fails and does not repeat registration on recovery' {
         $global:PAeasyEngineOperationFixture.FailPost = $true

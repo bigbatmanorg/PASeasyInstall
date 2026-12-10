@@ -1,85 +1,55 @@
-# Staged management recovery. Runs as SYSTEM after detached installer/hardening attempts and at every boot
-# while armed. It restores ONLY: the WinRM service, an HTTP.sys listener on this host's approved address,
-# an inbound TCP rule from the single approved controller address and the restricted management endpoint
-# (plus any outbound rule explicitly listed in the policy; none by default). It never disables the firewall.
+# Repair only authenticated WinRM if the vendor installer changes it. Lab only.
 $ErrorActionPreference = 'Stop'
 $policyPath = 'C:\Cyberark\Automation\management-policy.json'
-if (-not(Test-Path -LiteralPath $policyPath)) { throw 'Management policy missing; refusing to open anything' }
 $policy = Get-Content -LiteralPath $policyPath -Raw | ConvertFrom-Json
-$controller = [string]([Net.IPAddress]::Parse([string]$policy.ControllerAddress))
-$port = [int]$policy.WinRMPort
-if ($port -notin @(5985, 5986)) { throw 'Management port not approved' }
-# At boot this can run before the network is configured: wait for the approved address first.
-$deadline = (Get-Date).AddMinutes(5)
-do {
-    $local = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { @($policy.AllowedTargetIPs) -contains $_.IPAddress -and $_.AddressState -eq 'Preferred' } | ForEach-Object { $_.IPAddress })
-    if ($local.Count -eq 0) { Start-Sleep -Seconds 5 }
-} while ($local.Count -eq 0 -and (Get-Date) -lt $deadline)
-if ($local.Count -eq 0) { throw 'No local address matches the approved management policy' }
+if ($policy.schemaVersion -ne 2) { throw 'Invalid WinRM recovery snapshot; use the VM console to inspect WinRM' }
 $actions = @()
-# An explicit HTTP.sys listen list makes WinRM fail at boot (error 1214) when it starts before the address is
-# up. Let the service control manager restart WinRM after such a failure.
-$fail = (& sc.exe qfailure WinRM | Out-String)
-if ($fail -notmatch 'RESTART') {
-    & sc.exe failure WinRM reset= 86400 actions= restart/30000/restart/60000/restart/120000 |
-        Out-Null
-    $actions += 'WinRM restart-on-failure'
-}
-$svc = Get-Service WinRM
-if ($svc.StartType -ne 'Automatic') {
-    Set-Service WinRM -StartupType Automatic
-    $actions += 'WinRM startup Automatic'
-}
-if ((Get-Service WinRM).Status -ne 'Running') {
-    Start-Service WinRM
-    $actions += 'WinRM started'
-}
-# Vault setup can leave HTTP.sys listening on loopback only. An empty list means "all addresses".
-$listen = (& netsh.exe http show iplisten | Out-String)
-if ($listen -match '\d+\.\d+\.\d+\.\d+|::') {
-    foreach ($ip in $local) {
-        if ($listen -notmatch [regex]::Escape($ip)) {
-            $r = & netsh.exe http add iplisten "ipaddress=$ip" 2>&1
-            if ($LASTEXITCODE -ne 0 -and ($r -join ' ') -notmatch 'already') { throw "Cannot add HTTP.sys listener for $ip" }
-            $actions += "HTTP.sys iplisten $ip"
+try {
+    # Vault setup can restrict HTTP.sys to loopback. Add usable local interfaces
+    # before starting WinRM; never remove existing HTTP.sys bindings.
+    $listen = (& netsh.exe http show iplisten | Out-String)
+    if ($listen -match '\d+\.\d+\.\d+\.\d+|::') {
+        $ips = @(Get-NetIPAddress -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object { $_.AddressState -eq 'Preferred' -and $_.IPAddress -notmatch '^(127\.|169\.254\.)' })
+        foreach ($ip in $ips) {
+            if ($listen -notmatch [regex]::Escape([string]$ip.IPAddress)) {
+                & netsh.exe http add iplisten "ipaddress=$($ip.IPAddress)" | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw "Unable to repair HTTP.sys for $($ip.IPAddress)" }
+                $actions += 'HTTP.sys listener restored'
+            }
         }
     }
-    Restart-Service WinRM -Force
-}
-$rule = 'PAExec PAS controller WinRM'
-$existing = Get-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue
-$ok = $false
-if ($existing) {
-    $f = $existing |
-        Get-NetFirewallAddressFilter
-    $p = $existing |
-        Get-NetFirewallPortFilter
-    $ok = (@($existing).Count -eq 1 -and
-        [string]$f.RemoteAddress -eq $controller -and
-        [string]$p.LocalPort -eq [string]$port -and
-        $existing.Enabled -eq 'True')
-}
-if (-not $ok) {
-    if ($existing) { $existing | Remove-NetFirewallRule }
-    New-NetFirewallRule -DisplayName $rule -Direction Inbound -Action Allow -Protocol TCP -LocalPort $port -RemoteAddress $controller -Profile Any |
-        Out-Null
-    $actions += "inbound TCP $port from $controller"
-}
-foreach ($o in @($policy.Outbound)) {
-    if (-not $o) { continue }
-    $addr = [string]([Net.IPAddress]::Parse([string]$o.RemoteAddress))
-    $e = Get-NetFirewallRule -DisplayName ([string]$o.Name) -ErrorAction SilentlyContinue
-    if (-not $e) {
-        New-NetFirewallRule -DisplayName ([string]$o.Name) -Direction Outbound -Action Allow -Protocol TCP -RemotePort ([int]$o.Port) -RemoteAddress $addr -Profile Any |
-            Out-Null
-        $actions += "outbound TCP $($o.Port) to $addr"
+    if ((Get-Service WinRM).StartType -ne 'Automatic') { Set-Service WinRM -StartupType Automatic }
+    if ((Get-Service WinRM).Status -ne 'Running') { Start-Service WinRM }
+    elseif ($actions.Count) { Restart-Service WinRM -Force }
+    foreach ($original in @($policy.Listeners)) {
+        $transport = [string]$original.Transport
+        $port = [int]$original.Port
+        if ($transport -notin @('HTTP','HTTPS') -or $port -lt 1 -or $port -gt 65535) { throw 'Invalid captured WinRM listener' }
+        $existing = @(Get-WSManInstance -ResourceURI winrm/config/Listener -Enumerate | Where-Object { $_.Transport -eq $transport -and [int]$_.Port -eq $port })
+        if (-not $existing.Count) {
+            $selector = @{ Address = [string]$original.Address; Transport = $transport }
+            $values = @{ Port = [string]$port }
+            if ($transport -eq 'HTTPS') {
+                $thumb = [string]$original.CertificateThumbprint
+                if (-not $thumb -or -not (Test-Path "Cert:\LocalMachine\My\$thumb")) { throw 'Original HTTPS certificate missing; repair from VM console' }
+                $values.CertificateThumbprint = $thumb
+                if ($original.Hostname) { $values.Hostname = [string]$original.Hostname }
+            }
+            New-WSManInstance -ResourceURI winrm/config/Listener -SelectorSet $selector -ValueSet $values | Out-Null
+            $actions += "Restored $transport listener $port"
+        }
+        # Do not impose a new source address allow-list. Only repair the management
+        # port if vendor hardening changed the default inbound policy to Block.
+        if (@(Get-NetFirewallProfile -PolicyStore ActiveStore | Where-Object { $_.DefaultInboundAction -eq 'Block' }).Count) {
+            $name = "PASeasyInstall-WinRM-$port"
+            if (-not (Get-NetFirewallRule -Name $name -ErrorAction SilentlyContinue)) {
+                New-NetFirewallRule -Name $name -DisplayName "PASeasyInstall WinRM $port (isolated lab)" -Direction Inbound -Action Allow -Protocol TCP -LocalPort $port -Profile Any | Out-Null
+                $actions += "Restored inbound management TCP $port"
+            }
+        }
     }
+    if (-not (Get-PSSessionConfiguration -Name Microsoft.PowerShell -ErrorAction SilentlyContinue)) { throw 'Standard PowerShell endpoint missing; repair WinRM from VM console' }
+    Write-Output ('Management recovery completed: ' + ($actions -join '; '))
+} finally {
+    Add-Content -LiteralPath 'C:\Cyberark\Automation\management-recovery.log' -Value ((Get-Date).ToUniversalTime().ToString('o') + ' ' + ($actions -join '; '))
 }
-if (-not (Get-PSSessionConfiguration -Name ([string]$policy.Endpoint) -ErrorAction SilentlyContinue)) { throw "Restricted endpoint $($policy.Endpoint) missing; re-run the management-endpoint step" }
-$deadline = (Get-Date).AddSeconds(60)
-while ((Get-Date) -lt $deadline -and (Get-Service WinRM).Status -ne 'Running') { Start-Sleep -Seconds 2 }
-if ((Get-Service WinRM).Status -ne 'Running') { throw 'WinRM is not running after recovery' }
-$stamp = [DateTime]::UtcNow.ToString('o') + ' ' + (($actions | Where-Object { $_ }) -join '; ')
-Add-Content -LiteralPath 'C:\Cyberark\Automation\management-recovery.log' -Value $stamp
-Write-Output "management recovery complete: $(@($actions).Count) change(s)"
-exit 0

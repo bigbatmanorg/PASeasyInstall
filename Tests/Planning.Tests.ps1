@@ -35,7 +35,9 @@ Describe 'Multi-component execution inventory' {
             $inventory.Values.Components[$component.id].Type | Should -Be $component.type
             $inventory.Values.Components[$component.id].VaultAddress | Should -Be $c.vault.address
         }
-        $c.security.profile | Should -Be 'Secure'
+        # 3.0: templates are lab configurations without hardening.
+        $c.security.profile | Should -Be 'Lab'
+        [bool]$c.execution.hardening | Should -BeFalse
     }
     It 'retains TLS in Lab unless explicitly waived' {
         $c = New-PASConfigurationTemplate -Template ExistingVault -Path (Join-Path $TestDrive 'tls.json') -WhatIf
@@ -58,11 +60,29 @@ Describe 'Multi-component execution inventory' {
         $wf = Import-PowerShellDataFile $path
         $ids = @($wf.Steps | ForEach-Object { $_.Id })
         $ids | Should -Contain 'postinstall'
-        foreach ($stage in @('prerequisites', 'install', 'harden')) {
+        foreach ($stage in @('prerequisites', 'install')) {
             $idx = [array]::IndexOf($ids, $stage)
+            $idx | Should -BeGreaterThan -1
             $ids[$idx + 1] | Should -Be ($stage + '-reboot')
             $wf.Steps[$idx].Mode | Should -Be 'Detached'
         }
+        # 3.0: the vendor hardening and its reboot are planned only when the configuration asks for them.
+        $ids | Should -Not -Contain 'harden'
+        $ids | Should -Not -Contain 'harden-reboot'
+        $c.security.overrides = @{ 'PSM.ApplyHardening' = $true }
+        $hardenedDir = Join-Path $TestDrive 'hardened'
+        $path = & (Get-Module PASeasyInstall) { param($part, $value, $dir) New-PASComponentWorkflow -Component $part -Configuration $value -RunDirectory $dir } $part $c $hardenedDir
+        $ids = @((Import-PowerShellDataFile $path).Steps | ForEach-Object { $_.Id })
+        $idx = [array]::IndexOf($ids, 'harden')
+        $idx | Should -BeGreaterThan -1
+        $ids[$idx + 1] | Should -Be 'harden-reboot'
+        # A configuration without a security section is planned too (it stopped under strict mode).
+        if ($c -is [System.Collections.IDictionary]) { $c.Remove('security') } else { $c.PSObject.Properties.Remove('security') }
+        $plainDir = Join-Path $TestDrive 'nosecurity'
+        $path = & (Get-Module PASeasyInstall) { param($part, $value, $dir) New-PASComponentWorkflow -Component $part -Configuration $value -RunDirectory $dir } $part $c $plainDir
+        $ids = @((Import-PowerShellDataFile $path).Steps | ForEach-Object { $_.Id })
+        $ids | Should -Contain 'install'
+        $ids | Should -Not -Contain 'harden'
     }
     It 'loads generated task helpers without sidecars before rejecting an unsafe fixture workspace' {
         $c = New-PASConfigurationTemplate -Template FullLab -Path (Join-Path $TestDrive 'closure.json') -WhatIf

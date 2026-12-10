@@ -88,7 +88,8 @@ function Install-PASPVWA {
         [securestring]$LabPassword,
 
         [ValidateSet('Secure', 'Lab')]
-        [string]$SecurityProfile = 'Secure',
+        [string]$SecurityProfile = 'Lab',
+        [switch]$Hardening,
 
         [hashtable]$Options = @{},
 
@@ -115,9 +116,6 @@ function Install-PASPVWA {
         # An existing certificate and a generated lab certificate exclude each other.
         $componentOptions['createLabCertificate'] = $false
     }
-    if ($SecurityProfile -eq 'Secure' -and -not $componentOptions.ContainsKey('tlsCertificateThumbprint')) {
-        throw 'The Secure profile needs the HTTPS certificate of PVWA: install it in LocalMachine\My on the server and pass -CertificateThumbprint. For a lab with a self-signed certificate use -SecurityProfile Lab.'
-    }
 
     $install = @{
         Type = 'PVWA'
@@ -129,7 +127,8 @@ function Install-PASPVWA {
         Credential = $Credential
         VaultAdminPassword = $VaultAdminPassword
         LabPassword = $LabPassword
-        SecurityProfile = $SecurityProfile
+        SecurityProfile = 'Lab'
+        Hardening = [bool]$Hardening
         Options = $componentOptions
         Wait = $Wait
         PlanOnly = $PlanOnly

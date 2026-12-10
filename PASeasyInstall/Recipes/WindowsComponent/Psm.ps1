@@ -388,6 +388,7 @@ function Invoke-PASeasyPsmStage {
     if (-not(Test-Path -LiteralPath $xmlPath -PathType Leaf)) { throw "PSM vendor configuration missing for $Stage" }
     $boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToUniversalTime().ToString('o')
     $previous = @{Install = 'Prerequisites'; Register = 'Install'; Harden = 'Register'; PostInstall = 'Harden' }[$Stage]
+    if ($Stage -eq 'PostInstall' -and -not [bool]$Settings.ApplyHardening) { $previous = 'Register' }
     if ($previous) {
         $priorPath = Join-Path $markers ($previous + '.json')
         if (-not(Test-Path -LiteralPath $priorPath)) { throw "PSM $Stage requires verified $previous stage" }

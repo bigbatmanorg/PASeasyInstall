@@ -232,11 +232,14 @@ Describe 'Primary acceptance Check has explicit authentication and closure bound
             }
             return @{ExitCode = 0; Out = ''; Err = '' }
         }
+        Mock Test-PAVaultTcpPort {}
     }
     It 'preserves service/current-boot/log/license checks and reports real independent identity closure' {
         $result = Invoke-PacliRecipe 'Verify/Verify-Primary.ps1' $params
         $result.Passed | Should -BeTrue
         $result.SessionClosed | Should -BeTrue
+        $result.Evidence | Should -Contain 'TCP 1858 reachable on 127.0.0.1 from the Vault host'
+        Should -Invoke Test-PAVaultTcpPort -Times 1 -ParameterFilter { $Address -eq '127.0.0.1' }
         $result.Evidence | Should -Contain 'PACLI independent authenticated identity verified'
         $result.Evidence | Should -Contain 'ITADB313I current-boot server-up record verified'
         $result.Evidence | Should -Contain 'license expiration future'
@@ -275,6 +278,30 @@ Describe 'Primary acceptance Check has explicit authentication and closure bound
             } } -ParameterFilter { $Operation -eq 'TERM' }
         { Invoke-PacliRecipe 'Verify/Verify-Primary.ps1' $params } | Should -Throw '*PAExecUnknown*cleanup is unconfirmed*'
     }
+    It 'fails the check with the address when TCP 1858 is closed, without signing in to PACLI' {
+        $params.Settings.PrimaryIP = '192.0.2.11'
+        Mock Test-PAVaultTcpPort { throw 'TCP 1858 timed out on 192.0.2.11' }
+        $result = Invoke-PacliRecipe 'Verify/Verify-Primary.ps1' $params
+        $result.Passed | Should -BeFalse
+        $result.SessionClosed | Should -BeTrue
+        $result.Message | Should -Match 'Vault TCP 1858 not reachable on 192\.0\.2\.11'
+        Should -Invoke Invoke-PAPacliSecretCommand -Times 0
+    }
+}
+Describe 'Test-PAVaultTcpPort' {
+    It 'throws for a port that refuses the connection' {
+        $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+        $listener.Start()
+        $port = $listener.LocalEndpoint.Port
+        $listener.Stop()
+        { Test-PAVaultTcpPort -Address '127.0.0.1' -Port $port -TimeoutMilliseconds 2000 } | Should -Throw
+    }
+    It 'returns for a listening port' {
+        $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+        $listener.Start()
+        try { { Test-PAVaultTcpPort -Address '127.0.0.1' -Port $listener.LocalEndpoint.Port } | Should -Not -Throw }
+        finally { $listener.Stop() }
+    }
 }
 Describe 'Native result and argument regression boundaries' {
     It 'does not accept absent capture fields, error text with zero, or wrong logout diagnostics' {
@@ -310,6 +337,7 @@ function Test-Path {[CmdletBinding()]param($LiteralPath) return $true}
 function Get-CimInstance {[CmdletBinding()]param($ClassName) [pscustomobject]@{LastBootUpTime=[datetime]'2026-11-17T01:00:00'}}
 function Get-Content {[CmdletBinding()]param($LiteralPath,$Tail,[switch]$Raw) if($LiteralPath -like '*italog.log'){'17/11/2026 02:00:00 ITADB313I Server fixture is up'}else{'<LicenseXML/>'}}
 function Invoke-PAPacliSecretCommand {param($Pacli,$Operation,$SessionId,$Values) $script:HostedAuth=$true;return @{ExitCode=0;Delivered=$true}}
+function Test-PAVaultTcpPort {param($Address,$Port,$TimeoutMilliseconds)}
 function Invoke-PAPacliProcess {
 param($Pacli,$Operation,$SessionId,$Arguments)
 if($script:HostedMode -eq 'Unavailable'){throw 'Authentication must not start for failed local readiness'}

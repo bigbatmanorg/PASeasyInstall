@@ -9,6 +9,25 @@ function Read-PASConfiguration {
     if ($null -eq $Configuration) { throw 'Deployment configuration required' }
     $result = ConvertTo-PASHashtable $Configuration
     if ($result -isnot [System.Collections.IDictionary]) { throw 'Configuration root must be an object' }
+    # Keep the existing wire format for saved projects and recipe inputs. The Lab
+    # value is now an internal compatibility value, not an operator policy choice.
+    if (-not $result.Contains('security') -or -not $result.security) { $result.security = @{} }
+    if (-not $result.security.Contains('overrides') -or -not $result.security.overrides) { $result.security.overrides = @{} }
+    $result.security.profile = 'Lab'
+    if (-not $result.Contains('controllerAddress')) { $result.controllerAddress = '' }
+    if (-not $result.Contains('execution') -or -not $result.execution) { $result.execution = @{ mode = 'Parallel' } }
+    if (-not $result.execution.Contains('mode')) { $result.execution.mode = 'Parallel' }
+    # Explicit old per-component hardening settings are understood. New plans use
+    # execution.hardening; old configs without an explicit setting default to off.
+    $hardening = [bool](Get-PASValue $result.execution 'hardening' $false)
+    foreach ($type in @('Vault','PVWA','CPM','PSM','PSMP')) {
+        $key = $type + '.ApplyHardening'
+        if ($result.execution.Contains('hardening') -or -not $result.security.overrides.Contains($key)) {
+            $result.security.overrides[$key] = $hardening
+        }
+    }
+    # Never introduce an application-specific RDP policy.
+    [void]$result.security.overrides.Remove('Vault.AllowRDP')
     return $result
 }
 function Get-PASDeploymentHostIds {
@@ -46,8 +65,9 @@ function New-PASConfigurationTemplate {
     if ($Template -eq 'ADOnly') { $comps += @{id = 'ad'; type = 'AD'; host = 'dc01'; variant = 'NewForest' } }
     if ($Template -eq 'ExistingVault') { $comps += @{id = 'pvwa'; type = 'PVWA'; host = 'pam01'; variant = 'Standard'; options = @{} } }
     $config = [ordered]@{
-        schemaVersion = 2; name = 'PASeasyLab'; mediaRoot = 'F:\CyberArk\InstallMedia'; controllerAddress = '192.0.2.2'
-        security = @{profile = 'Secure'; overrides = @{} }
+        schemaVersion = 2; name = 'PASeasyLab'; mediaRoot = 'F:\CyberArk\InstallMedia'; controllerAddress = ''
+        security = @{profile = 'Lab'; overrides = @{} }
+        execution = @{mode = 'Parallel'; hardening = $false}
         vault = @{
             address = '192.0.2.11'
             adminUser = 'Administrator'
@@ -334,7 +354,7 @@ function Test-PASConfiguration {
             if ($c.security.overrides[$name] -isnot [bool]) { $issues.Add("Security override $name must be a JSON boolean") }
             if ($name -notin @('Vault.AllowRDP', 'PVWA.ValidateTLS', 'CPM.ValidatePVWA', 'CPM.AllowPinnedLeafTrust', 'WinRM.RequireHTTPS', 'WinRM.SkipCACheck', 'WinRM.SkipCNCheck', 'Vault.ApplyHardening', 'PVWA.ApplyHardening', 'CPM.ApplyHardening', 'PSM.ApplyHardening', 'PSMP.ApplyHardening')) {
                 $issues.Add("Unknown/unsupported lab override '$name'")
-            } else { $warnings.Add("SECURITY DEVIATION: $name = $($c.security.overrides[$name])") }
+            }
         }
     }
     foreach ($key in @($c.hosts.Keys)) {

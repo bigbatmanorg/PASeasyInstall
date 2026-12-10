@@ -1,3 +1,7 @@
+# 3.0 preview1 — current instructions (take precedence over historical notes below)
+
+Read `HANDOFF.md` and `Docs/ARCHITECTURE-3.0.md` first. The current lab-first refactor is executable source for local qualification, not an already qualified release. Do not invent further security policy, static controller IP restrictions, custom endpoint requirements or new abstraction layers. Hardening is opt-in except for truly necessary vendor stages. Keep secrets protected and authenticated management; do not overwrite Vault keys or repeat uncertain installers. Fix the actual failing recipe or transport, retain proven vendor workarounds, and collect live evidence. Run all validation locally; no GitHub cloud CI, publishing or release workflows. The old core remains; complete migration only by replacing old mechanisms rather than adding parallel systems. Document actual test results and outstanding gaps.
+
 # PASeasyInstall: contributor and coding-agent notes
 
 PASeasyInstall builds **CyberArk PAM self-hosted labs** (Vault, DR, PVWA, CPM, PSM, PSMP, HTML5 Gateway, PTA, AD) from one Windows

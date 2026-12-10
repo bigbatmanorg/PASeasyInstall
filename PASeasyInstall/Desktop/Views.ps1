@@ -1,4 +1,4 @@
-﻿# The screens of the desktop window, built from the controls of Controls.ps1. Every function reads the state
+# The screens of the desktop window, built from the controls of Controls.ps1. Every function reads the state
 # ($S, see Model.ps1) and fills a part of the window; none of them calls the installer.
 #
 #   $ui   the named parts of the shell (Window.xaml)
@@ -1198,7 +1198,6 @@ function Add-PASUIServersPage {
         $settings = New-Object Windows.Controls.Primitives.UniformGrid
         $settings.Columns = 2
         Add-PASUIChild $settings @(
-            (New-PASUIField 'Address of this computer' (New-PASUITextBox 'f-controller' ([string]$S.Controller) 'Address of this computer') 'As the Vault sees it. The hardened Vault firewall is opened for it.'),
             (New-PASUIField 'User name' (New-PASUITextBox 'f-installer-name' ([string]$S.InstallerName) 'User name') 'Registered user the installers record. Empty: the CyberArk default.'),
             (New-PASUIField 'Company' (New-PASUITextBox 'f-installer-company' ([string]$S.InstallerCompany) 'Company') 'Registered company. Empty: the CyberArk default.')
         )
@@ -1207,7 +1206,7 @@ function Add-PASUIServersPage {
                         'A tz database name such as Europe/Berlin, for PTA. Empty: UTC.'))
         }
         $hardening = New-PASUICheck 'f-hardening' 'Apply the vendor hardening' ([bool]$S.Hardening)
-        $why = New-PASUIText 'Every server is hardened the way CyberArk prescribes (the Vault firewall and services, PVWA, CPM, PSM, PSMP, and the hardening GPOs of a new domain). Switch it off only for tests that need servers without these security settings: everything is installed and registered, nothing is hardened.' 'Hint' -Margin '27,2,0,0'
+        $why = New-PASUIText 'Off by default: everything is installed and registered, and the servers keep their Windows and Linux settings. On: every server is also hardened the way CyberArk prescribes (the Vault firewall and services, PVWA, CPM, PSM, PSMP, and the hardening GPOs of a new domain), after the installation works.' 'Hint' -Margin '27,2,0,0'
         $columns += New-PASUIPanel 'Advanced' @($settings, $hardening, $why)
         $widths = @('*', '*')
     }
@@ -1383,7 +1382,7 @@ function Add-PASUIReviewPage {
     $R['InstallButton'] = $install
     $side = @()
     if (-not $S.Hardening) {
-        $side += New-PASUIRegion 'ReviewHardening' @((New-PASUIBox 'warn' 'The servers will NOT be hardened.' 'You switched off "Apply the vendor hardening". The components are installed and registered, but the Vault, PVWA, CPM, PSM and PSMP servers keep their unhardened settings. Use such a lab for tests only.'))
+        $side += New-PASUIRegion 'ReviewHardening' @((New-PASUIBox 'info' 'The servers will NOT be hardened.' 'The components are installed and registered; the Vault, PVWA, CPM, PSM and PSMP servers keep their Windows and Linux settings. To apply the vendor hardening as well, switch on "Apply the vendor hardening" (Advanced).'))
     }
     $side += New-PASUIPanel -Content @(
         $facts,

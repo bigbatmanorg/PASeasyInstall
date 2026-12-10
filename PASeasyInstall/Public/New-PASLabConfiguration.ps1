@@ -28,7 +28,7 @@ function New-PASLabConfiguration {
     Linux instances may carry IdentityFile and KnownHostsFile; otherwise the key of this controller
     under <data folder>\ssh\<environment> is used (created and authorised on the first install).
     .PARAMETER ControllerAddress
-    IPv4 address of this controller as the Vault servers see it. Needed for a new Vault.
+    Legacy compatibility parameter; no workstation IP is required or enforced.
     .PARAMETER PrimaryAddress
     Address of the server that becomes the Primary Vault (VaultMode Primary or PrimaryDR).
     .PARAMETER DRAddress
@@ -83,6 +83,8 @@ function New-PASLabConfiguration {
     .PARAMETER InstallerCompany
     Company name the CyberArk installers record. Default: what the vendor files contain ("My Company";
     "CyberArk" for the Vault).
+    .PARAMETER Hardening
+    Explicitly execute vendor hardening. Default is functional lab installation without hardening.
     .PARAMETER SkipHardening
     Installs and registers the components but does not run the vendor hardening on any server: not on the
     Vault, not on PVWA, CPM, PSM or PSMP, and no hardening GPOs in a new domain. For tests that need servers
@@ -147,7 +149,7 @@ function New-PASLabConfiguration {
         [string]$DRUsername = '',
 
         [ValidateSet('Secure', 'Lab')]
-        [string]$SecurityProfile = 'Secure',
+        [string]$SecurityProfile = 'Lab',
 
         [switch]$AcceptEula,
 
@@ -170,6 +172,7 @@ function New-PASLabConfiguration {
         [string]$InstallerCompany = '',
 
         [switch]$SkipHardening,
+        [switch]$Hardening,
 
         [AllowEmptyString()]
         [string]$KeysFolder = '',

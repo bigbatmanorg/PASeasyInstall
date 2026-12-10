@@ -354,7 +354,7 @@ function Get-PASDetachedStatus {
     if ($Target.Protocol -eq 'SSH' -and $Target.Runtime -eq 'Bash') { return Get-PASLinuxDetachedStatus $Target $AttemptId }
     $dir = Get-PASAttemptRoot $Target $AttemptId
     $task = 'PAExec-' + $AttemptId
-    $result = Invoke-Command -Session (Get-PASConnection $Target $Credentials) -ArgumentList $dir, $task -ErrorAction Stop -ScriptBlock {
+    $job = Invoke-Command -Session (Get-PASConnection $Target $Credentials) -ArgumentList $dir, $task -AsJob -ErrorAction Stop -ScriptBlock {
         param($dir, $task)
         $status = Join-Path $dir 'status.json'
         $st = Get-ScheduledTask -TaskName $task -TaskPath '\PAExec\' -ErrorAction SilentlyContinue
@@ -512,9 +512,21 @@ function Get-PASDetachedStatus {
                 }
             } catch { } # Sideband is advisory; terminal state remains authoritative.
         }
+        $log = Join-Path $dir 'stdout.log'
+        if (Test-Path -LiteralPath $log -PathType Leaf) {
+            try {
+                $tail = (@(Get-Content -LiteralPath $log -Tail 8 -ErrorAction Stop) -join "`n")
+                if ($tail.Length -le 16000) { $data | Add-Member -NotePropertyName outputTail -NotePropertyValue $tail -Force }
+            } catch { } # Log observation is advisory.
+        }
         return ($data | ConvertTo-Json -Compress -Depth 10)
     }
-    return ConvertTo-PASHashtable (ConvertFrom-Json -InputObject ([string]$result))
+    try {
+        if (-not (Wait-Job -Job $job -Timeout 10)) { throw 'WinRM status query exceeded 10 seconds' }
+        $result = @(Receive-Job -Job $job -ErrorAction Stop)
+        if (-not $result.Count) { throw 'WinRM status query returned no result' }
+        return ConvertTo-PASHashtable (ConvertFrom-Json -InputObject ([string]$result[-1]))
+    } finally { Remove-Job -Job $job -Force -ErrorAction SilentlyContinue }
 }
 function Wait-PASDetachedSessionQuiescence {
     param([hashtable]$Target, [hashtable]$Credentials, [string]$AttemptId, [int]$TimeoutSeconds = 30)
@@ -538,7 +550,10 @@ function Wait-PASDetached {
         [string]$TaskId = '',
         [switch]$AllowStart
     )
-    $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds + 120)
+    $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+    $lostSince = $null
+    $lastTail = ''
+    $lastTailAt = [DateTime]::MinValue
     $lastError = ''
     $lastState = ''
     $lastProgressPhase = ''
@@ -549,6 +564,7 @@ function Wait-PASDetached {
         try {
             $status = Get-PASDetachedStatus $Target $Credentials $AttemptId
             $failures = 0
+            $lostSince = $null
             if ($status.state -ne $lastState -and
                 $Context) {
                 Add-PASEvent $Context 'DetachedStatus' $TaskId ("remote attempt $AttemptId is $($status.state)")
@@ -566,6 +582,14 @@ function Wait-PASDetached {
                     Add-PASEvent $Context 'DetachedProgress' $TaskId ("DR replication: $phase ($elapsed / $limit seconds)")
                 }
             }
+            if ($Context -and ([DateTime]::UtcNow - $lastTailAt).TotalSeconds -ge 5) {
+                $lastTailAt = [DateTime]::UtcNow
+                $tail = Get-PASValue $status 'outputTail' ''
+                if ($tail -and $tail -ne $lastTail) {
+                    $lastTail = $tail
+                    Add-PASEvent $Context 'TaskOutput' $TaskId ([string]$tail)
+                }
+            }
             if ($status.state -in @('Succeeded', 'Failed', 'Interrupted', 'NotStarted', 'Missing')) { return $status }
             if ($AllowStart -and $status.state -eq 'Dispatched' -and (Get-PASValue $status 'taskState' '') -eq 'Ready' -and -not $kicked) {
                 # Registered but never launched (controller died before Start-ScheduledTask). The runner
@@ -579,13 +603,17 @@ function Wait-PASDetached {
             }
         } catch {
             $failures++
+            if ($null -eq $lostSince) { $lostSince = [DateTime]::UtcNow }
             $lastError = $_.Exception.Message
             if ($Context -and
                 ($failures -eq 1 -or
                 $failures % 6 -eq 0)) { Add-PASEvent $Context 'DetachedPollError' $TaskId ("status poll failed ($failures): " + (Limit-PASText $lastError 300)) 'Warning' }
             Clear-PASConnections
+            if (([DateTime]::UtcNow - $lostSince).TotalSeconds -ge 60) {
+                throw "PAExecUnknown: management unavailable for 60 seconds; remote attempt $AttemptId may still be running. $lastError"
+            }
         }
-        Start-Sleep -Seconds 10
+        Start-Sleep -Seconds 2
     }
     throw "PAExecUnknown: Detached task status unconfirmed before timeout: $lastError"
 }

@@ -283,11 +283,11 @@ function New-PASManagementSession {
     $lab = ([string]$Configuration.security.profile -eq 'Lab')
     if ($lab -and $ov.Contains('WinRM.RequireHTTPS')) { $useSsl = [bool]$ov['WinRM.RequireHTTPS'] }
     if ($h.Contains('useSsl')) { $useSsl = [bool]$h.useSsl }
-    $opt = @{}
+    $opt = @{OpenTimeout=10000; OperationTimeout=30000}
     if ($lab -and $ov.Contains('WinRM.SkipCACheck') -and [bool]$ov['WinRM.SkipCACheck']) { $opt.SkipCACheck = $true }
     if ($lab -and $ov.Contains('WinRM.SkipCNCheck') -and [bool]$ov['WinRM.SkipCNCheck']) { $opt.SkipCNCheck = $true }
     $last = $null
-    foreach ($endpoint in @('PASeasyInstall.Management', 'Microsoft.PowerShell')) {
+    foreach ($endpoint in @('Microsoft.PowerShell')) {
         try {
             $p = @{
                 ComputerName = [string]$h.address

@@ -20,8 +20,6 @@ In a lab configuration: `-VaultMode Primary -PrimaryAddress 192.0.2.11 -KeysFold
   `VC_redist.x64.exe` and `VC_redist.x86.exe` as files.
 - Two passwords to set: for the Vault users **Administrator** and **Master**. Printable ASCII without double
   quotes.
-- The address of the controller as the Vault server sees it (`-ControllerAddress`). The firewall of the hardened
-  Vault is opened for this address only.
 
 ## Steps
 

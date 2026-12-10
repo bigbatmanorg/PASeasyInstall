@@ -23,7 +23,8 @@ function Get-PASStageCatalog {
     param(
         [Parameter(Position = 0, ValueFromPipeline)]
         [ValidateSet('Vault', 'DR', 'PVWA', 'CPM', 'PSM', 'PSMP', 'HTML5GW', 'PTA', 'AD', 'DomainJoin')]
-        [string[]]$Component = @('Vault', 'DR', 'PVWA', 'CPM', 'PSM', 'PSMP', 'HTML5GW', 'PTA', 'AD', 'DomainJoin')
+        [string[]]$Component = @('Vault', 'DR', 'PVWA', 'CPM', 'PSM', 'PSMP', 'HTML5GW', 'PTA', 'AD', 'DomainJoin'),
+        [switch]$Hardening
     )
 
     process {
@@ -37,7 +38,7 @@ function Get-PASStageCatalog {
                 }
                 foreach ($file in $files) {
                     $workflow = Import-PowerShellDataFile -Path (Get-PASRecipePath ('Recipes/Vault/Workflows/' + $file))
-                    $stages += @($workflow.Steps | ForEach-Object { [string]$_.Id })
+                    $stages += @($workflow.Steps | Where-Object { $_.Id -notin @('management-endpoint','hardening-services') } | ForEach-Object { [string]$_.Id })
                 }
             } elseif ($type -eq 'AD') {
                 $stages = @(Get-PASComponentStageNames 'AD')
@@ -46,15 +47,13 @@ function Get-PASStageCatalog {
             } else {
                 # Steps before the recipe stages: the management endpoint (Windows only), the upload
                 # of the installer and the read-only preflight. Then one step per recipe stage.
-                if ($type -notin @('PSMP', 'HTML5GW', 'PTA')) {
-                    $stages += 'management'
-                }
                 $stages += 'media-upload'
                 $stages += 'preflight'
                 if ($type -eq 'PSMP') { $stages += 'prepare-tools' }
                 $stages += @(Get-PASComponentStageNames $type | ForEach-Object { $_.ToLowerInvariant() })
             }
 
+            if (-not $Hardening) { $stages = @($stages | Where-Object { $_ -notmatch '^(harden$|harden-|hardening-)' }) }
             $order = 0
             foreach ($stage in $stages) {
                 $order++

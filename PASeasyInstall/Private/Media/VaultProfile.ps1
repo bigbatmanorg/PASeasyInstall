@@ -2,7 +2,7 @@ function New-PASProfile {
     [CmdletBinding()]
     param([ValidateSet('Primary', 'PrimaryAndDR')][string]$Mode = 'PrimaryAndDR',
         [Parameter(Mandatory)][string]$PrimaryIP, [string]$DRIP = '',
-        [Parameter(Mandatory)][string]$ControllerIP,
+        [AllowEmptyString()][string]$ControllerIP = '',
         [string]$PrimaryUser = 'Administrator', [string]$DRUser = 'Administrator',
         [string]$MediaPath = '', [hashtable]$MediaOverrides = @{},
         [string]$DataDrive = 'C:', [string]$PackagesRoot = 'C:\Cyberark\packages',
@@ -37,7 +37,7 @@ function Test-PASProfile {
     param([Parameter(Mandatory)]$Profile, [switch]$CheckMedia, [switch]$ForDeployment)
     $problems = New-Object System.Collections.Generic.List[string]
     if ($Profile.Mode -notin @('Primary', 'PrimaryAndDR')) { $problems.Add('Only Primary and PrimaryAndDR are supported') }
-    foreach ($field in @('PrimaryIP', 'ControllerIP')) {
+    foreach ($field in @('PrimaryIP')) {
         $addr = $null
         if (-not [Net.IPAddress]::TryParse([string]$Profile[$field], [ref]$addr) -or
             $addr.AddressFamily -ne [Net.Sockets.AddressFamily]::InterNetwork) {
@@ -53,14 +53,6 @@ function Test-PASProfile {
         if ($Profile.DRIP -eq $Profile.PrimaryIP) { $problems.Add('Primary and DR must not share an IP address') }
     }
     if (-not $Profile.PrimaryUser) { $problems.Add('Primary Windows username required') }
-    # Proven restricted management endpoint is configured for a single LOCAL user on each Vault.
-    # Both targets currently share Settings.Management.User in the data-only inventory.
-    if ($Profile.PrimaryUser -notmatch '^[A-Za-z0-9._-]+$') {
-        $problems.Add('Current management endpoint requires an unqualified local Windows account name')
-    }
-    if ($Profile.Mode -eq 'PrimaryAndDR' -and $Profile.DRUser -ne $Profile.PrimaryUser) {
-        $problems.Add('Current Vault workflows require the same local management account name on both targets; passwords may differ')
-    }
     if ($Profile.DataDrive -notmatch '^[A-Za-z]:$') { $problems.Add('DataDrive must be a Windows drive such as C:') }
     if ($ForDeployment -and
         $env:OS -ne 'Windows_NT') { $problems.Add('Vault FullInstall needs a Windows PowerShell 5.1 controller; Linux is UI/plan only') }
@@ -125,12 +117,12 @@ function Export-PASInventory {
     $targets = [ordered]@{
         primary = [ordered]@{ComputerName = [string]$Profile.PrimaryIP; Protocol = 'WinRM'; Runtime = 'WindowsPowerShell';
             CredentialRef = 'PrimaryAdmin'; StageRoot = 'C:\ProgramData\PAExec';
-            ConfigurationName = @('PAExec.Management', 'Microsoft.PowerShell')
+            ConfigurationName = @('Microsoft.PowerShell')
         }
     }
     if ($Profile.Mode -eq 'PrimaryAndDR') {
         $targets['dr'] = [ordered]@{ComputerName = [string]$Profile.DRIP; Protocol = 'WinRM'; Runtime = 'WindowsPowerShell';
-            CredentialRef = 'DRAdmin'; StageRoot = 'C:\ProgramData\PAExec'; ConfigurationName = @('PAExec.Management', 'Microsoft.PowerShell')
+            CredentialRef = 'DRAdmin'; StageRoot = 'C:\ProgramData\PAExec'; ConfigurationName = @('Microsoft.PowerShell')
         }
     }
     $settings = [ordered]@{PackagesRoot = [string]$Profile.PackagesRoot; AutomationRoot = [string]$Profile.AutomationRoot;
@@ -140,9 +132,9 @@ function Export-PASInventory {
         OperatorKeyHashes = $keyHashes;
         Hardening = [ordered]@{Architecture = 'StandardVault'; AllowRDP = $false };
         Management = [ordered]@{
-            ControllerAddress = [string]$Profile.ControllerIP
+            ControllerAddress = ''
             User = [string]$Profile.PrimaryUser
-            Endpoint = 'PAExec.Management'
+            Endpoint = 'Microsoft.PowerShell'
             WinRMPort = 5985
         }
     }

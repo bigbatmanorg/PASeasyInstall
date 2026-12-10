@@ -80,12 +80,13 @@ Describe 'Static Vault task helper dispatch' {
             $result.Ok | Should -BeTrue
             $result.Terminal | Should -BeExactly 'literal$1\path'
         }
-        It 'pins and parses the exact two RDP policy recipe closures and rejects other callers' {
+        It 'expands the hardening recipes without the RDP policy helper and rejects other RDP callers' {
+            # 3.0: the Vault hardening applies no application-specific RDP policy (Docs/ARCHITECTURE-3.0.md).
             $script:PASRoot = $script:OriginalPayloadRoot
             foreach ($relative in @('Tasks/Vault/Harden-Vault.ps1', 'Tasks/Verify/Verify-Hardening.ps1')) {
                 $payload = Get-PASRecipePayload (Join-Path $script:PASRoot ('Recipes/Vault/' + $relative))
-                $payload.Files.Count | Should -Be 2
-                $payload.Files | Should -Contain (Join-Path $script:PASRoot 'Recipes/Vault/Tasks/Common/VaultRdp.ps1')
+                $payload.Files.Count | Should -Be 1
+                $payload.Files | Should -Not -Contain (Join-Path $script:PASRoot 'Recipes/Vault/Tasks/Common/VaultRdp.ps1')
                 $payload.Text | Should -Not -Match 'PAEASY_INCLUDE_'
                 $tokens = $null
                 $errors = $null

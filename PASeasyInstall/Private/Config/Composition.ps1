@@ -176,21 +176,20 @@ function New-PASDeploymentConfiguration {
         [string]$Username = 'Administrator', [string]$LinuxUsername = 'root', [hashtable]$Media = @{},
         [ValidateSet('Sequential', 'Parallel')][string]$ExecutionMode = 'Parallel',
         [AllowEmptyString()][string]$PrimaryUsername = '', [AllowEmptyString()][string]$DRUsername = '',
-        [ValidateSet('Secure', 'Lab')][string]$SecurityProfile = 'Secure', [switch]$AcceptEula,
+        [ValidateSet('Secure', 'Lab')][string]$SecurityProfile = 'Lab', [switch]$AcceptEula,
         [AllowEmptyString()][string]$InstallerName = '', [AllowEmptyString()][string]$InstallerCompany = '',
         [ValidateSet('None', 'New', 'Existing')][string]$DomainMode = 'None', [AllowEmptyString()][string]$DomainName = '',
         [AllowEmptyString()][string]$DomainControllerAddress = '', [AllowEmptyString()][string]$DomainUsername = '',
-        [switch]$SkipHardening,
+        [switch]$SkipHardening, [switch]$Hardening,
         # The folder with the operator's Vault keys. A new Vault needs it (Test-PASConfiguration reports it).
         [AllowEmptyString()][string]$KeysFolder = '',
         [string]$DataRoot = (Get-PASDataRoot))
-    if ($SkipHardening -and $SecurityProfile -ne 'Lab') {
-        throw '-SkipHardening leaves the servers without the vendor hardening and is only possible with -SecurityProfile Lab.'
-    }
-    $lab = ($SecurityProfile -eq 'Lab')
+    if ($SkipHardening -and $Hardening) { throw 'Choose either -Hardening or -SkipHardening.' }
+    $SecurityProfile = 'Lab'
+    $lab = $true
     $overrides = [ordered]@{}
     $c = [ordered]@{
-        schemaVersion = 2; name = $Environment.Trim(); mediaRoot = ''; controllerAddress = $ControllerAddress.Trim()
+        schemaVersion = 2; name = $Environment.Trim(); mediaRoot = ''; controllerAddress = ''
         security = [ordered]@{profile = $SecurityProfile; overrides = $overrides }
         vault = [ordered]@{
             address = ''
@@ -209,7 +208,7 @@ function New-PASDeploymentConfiguration {
             createTestAccounts = $false
         }
         hosts = [ordered]@{}; components = @(); media = [ordered]@{}; options = [ordered]@{}
-        execution = [ordered]@{mode = $ExecutionMode }
+        execution = [ordered]@{mode = $ExecutionMode; hardening = ([bool]$Hardening -and -not [bool]$SkipHardening) }
     }
     # "Who installs": the user and company name the vendor installers record. Empty: the vendor defaults.
     if ($InstallerName.Trim()) {
@@ -259,7 +258,6 @@ function New-PASDeploymentConfiguration {
         $known = @{}
         foreach ($k in @($c.media.Keys)) { $known[$k] = [string]$c.media[$k] }
         $c.mediaRoot = Select-PASVaultMediaRoot -Start $vaultStart -Limit $vaultLimit -Mode $mediaMode -Overrides $known
-        if ($lab) { $overrides['Vault.AllowRDP'] = $true }
     }
     $envSafe = Get-PASSafeName $Environment 40
     $sshDir = Join-Path (Join-Path $DataRoot 'ssh') $envSafe
@@ -359,14 +357,9 @@ function New-PASDeploymentConfiguration {
         $overrides['WinRM.SkipCACheck'] = $true
         $overrides['WinRM.SkipCNCheck'] = $true
     }
-    if ($SkipHardening) {
-        # Installation only: no vendor hardening on any server of this lab, and no hardening GPOs.
-        foreach ($hardened in @('Vault', 'PVWA', 'CPM', 'PSM', 'PSMP')) {
-            $present = @($components | Where-Object { $_.type -eq $hardened -or ($hardened -eq 'Vault' -and $_.type -eq 'DRVault') }).Count
-            if ($present) {
-                $overrides[$hardened + '.ApplyHardening'] = $false
-            }
-        }
+    foreach ($hardened in @('Vault', 'PVWA', 'CPM', 'PSM', 'PSMP')) {
+        $present = @($components | Where-Object { $_.type -eq $hardened -or ($hardened -eq 'Vault' -and $_.type -eq 'DRVault') }).Count
+        if ($present) { $overrides[$hardened + '.ApplyHardening'] = [bool]$c.execution.hardening }
     }
     # Active Directory. New: the server at -DomainControllerAddress becomes the first domain controller of a new
     # forest. Existing: that address is a DNS server of the domain. Either way the Windows servers of PVWA, CPM

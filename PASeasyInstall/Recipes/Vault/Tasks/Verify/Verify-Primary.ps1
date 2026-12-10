@@ -35,10 +35,20 @@ $pacli = Join-Path (Join-Path $Settings.PackagesRoot 'PACLI') 'Pacli.exe'
 $session = $null
 $closed = $true
 if (-not(Test-Path -LiteralPath $pacli)) { $issues += 'PACLI missing' }
+# The Vault's own configured address, as the components will use it. Default: this server.
+$address = [string]$Settings.PrimaryIP
+if (-not $address) { $address = '127.0.0.1' }
+if (-not $issues.Count) {
+    # A bounded TCP connect first: a closed or filtered port is a clear failed check, not a PACLI timeout.
+    try {
+        Test-PAVaultTcpPort -Address $address
+        $ev += "TCP 1858 reachable on $address from the Vault host"
+    } catch { $issues += ("Vault TCP 1858 not reachable on ${address}: " + $_.Exception.Message) }
+}
 if (-not $issues.Count) {
     try {
         $closed = $false
-        $session = Open-PAPacliVaultSession $pacli $AdminPassword
+        $session = Open-PAPacliVaultSession $pacli $AdminPassword -Address $address
         if (-not $session.Authenticated) { throw 'PACLI independent authentication proof missing' }
         $ev += 'PACLI independent authenticated identity verified'
     } catch {

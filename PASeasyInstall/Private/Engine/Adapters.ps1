@@ -44,15 +44,15 @@ function Get-PASConnection {
     if ($Target.Contains('Port')) { $sessionArgs.Port = [int]$Target.Port }
     if ($Target.Contains('Authentication')) { $sessionArgs.Authentication = [string]$Target.Authentication }
     $optionArgs = @{
-        OpenTimeout = ([int](Get-PASValue $Target 'OpenTimeoutSeconds' 30)) * 1000
-        OperationTimeout = ([int](Get-PASValue $Target 'OperationTimeoutSeconds' 600)) * 1000
+        OpenTimeout = ([int](Get-PASValue $Target 'OpenTimeoutSeconds' 10)) * 1000
+        OperationTimeout = ([int](Get-PASValue $Target 'OperationTimeoutSeconds' 30)) * 1000
     }
     if ([bool](Get-PASValue $Target 'SkipCACheck' $false)) { $optionArgs.SkipCACheck = $true }
     if ([bool](Get-PASValue $Target 'SkipCNCheck' $false)) { $optionArgs.SkipCNCheck = $true }
     $sessionArgs.SessionOption = New-PSSessionOption @optionArgs
     # A target can be briefly unreachable (installer rebinding HTTP.sys, reboot, service restart). Nothing has
     # been dispatched yet, so connecting is retried for ConnectRetrySeconds; authentication failures are final.
-    $retryUntil = [DateTime]::UtcNow.AddSeconds([int](Get-PASValue $Target 'ConnectRetrySeconds' 600))
+    $retryUntil = [DateTime]::UtcNow.AddSeconds([int](Get-PASValue $Target 'ConnectRetrySeconds' 0))
     $session = $null
     while ($null -eq $session) {
         try {
@@ -81,7 +81,7 @@ function Get-PASConnection {
             }
             if ([DateTime]::UtcNow -ge $retryUntil) { throw }
             Write-Verbose "Connection to $computer failed ($text); retrying"
-            Start-Sleep -Seconds 10
+            Start-Sleep -Seconds 1
         }
     }
     $script:PSConnections[$fingerprint] = $session
@@ -163,7 +163,7 @@ function Invoke-PASWinRMTask {
 }
 function Get-PASSSHBaseArguments {
     param([hashtable]$Target, [switch]$Scp)
-    $list = @('-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', ('ConnectTimeout=' + [string](Get-PASValue $Target 'ConnectTimeoutSeconds' 15)))
+    $list = @('-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-o', ('ConnectTimeout=' + [string](Get-PASValue $Target 'ConnectTimeoutSeconds' 10)))
     if ($Scp) { $list = @('-B', '-q') + $list }
     if ($Target.Contains('KnownHostsFile')) { $list += @('-o', ('UserKnownHostsFile=' + [string]$Target.KnownHostsFile)) }
     if ($Target.Contains('Port')) { if ($Scp) { $list += @('-P', [string]$Target.Port) } else { $list += @('-p', [string]$Target.Port) } }
@@ -532,10 +532,12 @@ function Start-PASUploadProcess {
     # no secret), the credentials in a DPAPI envelope only this Windows account can read; both are removed after.
     # Returns @{ ExitCode; Error }. A child that runs longer than its deadline is stopped (error, no retry).
     param([hashtable]$Target, [hashtable]$Credentials, [string]$LocalPath, [string]$RemotePath)
+    # A fresh folder of its own: Save-PASEnvelope protects the envelope's parent folder, and protecting the
+    # shared temp folder itself re-stamped its ACL over every entry (seconds per upload) and changed its owners.
     $work = Join-Path ([IO.Path]::GetTempPath()) ('pas-upload-' + [guid]::NewGuid().ToString('N'))
-    $job = $work + '.xml'
-    $envelope = $work + '.json'
-    $errorFile = $work + '.error'
+    $job = Join-Path $work 'job.xml'
+    $envelope = Join-Path $work 'envelope.json'
+    $errorFile = Join-Path $work 'error.txt'
     $needed = @{}
     foreach ($name in @([string](Get-PASValue $Target 'CredentialRef' ''), [string](Get-PASValue $Target 'TransitionCredentialRef' ''))) {
         if ($name -and $Credentials.ContainsKey($name)) {
@@ -543,6 +545,7 @@ function Start-PASUploadProcess {
         }
     }
     try {
+        Protect-PASDirectory $work
         @{ Target = $Target; LocalPath = $LocalPath; RemotePath = $RemotePath } | Export-Clixml -LiteralPath $job
         Save-PASEnvelope -Path $envelope -Credentials $needed -Secrets @{}
         $script = Join-Path $script:PASRoot 'Controllers/Invoke-PASUpload.ps1'
@@ -569,6 +572,7 @@ function Start-PASUploadProcess {
         foreach ($file in @($job, $envelope, $errorFile)) {
             Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
         }
+        Remove-Item -LiteralPath $work -Force -ErrorAction SilentlyContinue
     }
 }
 

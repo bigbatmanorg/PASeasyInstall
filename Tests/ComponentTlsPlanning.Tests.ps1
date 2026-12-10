@@ -50,13 +50,11 @@ Describe 'Component HTTPS planning and frozen public trust' {
         [IO.File]::WriteAllText($trust, 'changed bytes')
         { Get-PASDeploymentPlan -Configuration $config -ResolveMedia } | Should -Throw '*configured SHA256*'
     }
-    It 'admits pinned leaf trust only through an audited Lab Boolean override' {
+    It 'admits pinned leaf trust only through a Boolean override' {
+        # 3.0: every configuration is a lab configuration (no Secure profile gate, no deviation warning).
         $config.security.overrides = @{'CPM.AllowPinnedLeafTrust' = $true }
-        (Test-PASConfiguration -Configuration $config).Valid | Should -BeFalse
-        $config.security.profile = 'Lab'
         $validated = Test-PASConfiguration -Configuration $config
         $validated.Valid | Should -BeTrue
-        ($validated.Warnings -join ';') | Should -Match 'CPM.AllowPinnedLeafTrust'
         $inventory = & (Get-Module PASeasyInstall) { param($c) New-PASRuntimeInventory -Config $c -RunDirectory '' -SkipMediaHash } $config
         $inventory.Values.Components.cpm.AllowPinnedLeafTrust | Should -BeTrue
         $inventory.Values.Components.cpm.PVWATrustCertificateSHA256 | Should -BeExactly $cpm.options.pvwaTrustCertificateSHA256

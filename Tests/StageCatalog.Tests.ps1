@@ -42,18 +42,33 @@ Describe 'Stage catalog of <Type>' -ForEach $componentTypes {
 }
 
 Describe 'Stage catalog of the Vault' {
-    It 'lists the step ids of the Primary Vault workflow file' {
+    # 3.0: a run never executes the custom management endpoint or the hardened-service step, and runs the
+    # vendor hardening steps only with -Hardening (Private\Engine\Manifest.ps1). The catalog lists the same.
+    It 'lists the step ids of the Primary Vault workflow file that a run executes' {
         $workflow = Import-PowerShellDataFile -Path (Get-PASTestModulePath 'Recipes/Vault/Workflows/VaultPrimaryOnly.psd1')
-        $expected = @($workflow.Steps | ForEach-Object { [string]$_.Id })
-        (@(Get-PASStageCatalog -Component Vault | ForEach-Object { $_.Stage }) -join ',') | Should -Be ($expected -join ',')
+        $all = @($workflow.Steps | ForEach-Object { [string]$_.Id } | Where-Object { $_ -notin @('management-endpoint', 'hardening-services') })
+        $functional = @($all | Where-Object { $_ -notmatch '^(harden$|harden-|hardening-)' })
+        (@(Get-PASStageCatalog -Component Vault | ForEach-Object { $_.Stage }) -join ',') | Should -Be ($functional -join ',')
+        (@(Get-PASStageCatalog -Component Vault -Hardening | ForEach-Object { $_.Stage }) -join ',') | Should -Be ($all -join ',')
+        $functional | Should -Not -Contain 'harden-primary'
+        $all | Should -Contain 'harden-primary'
     }
     It 'lists both DR phases in order' {
         $expected = @()
         foreach ($file in 'VaultDR-Phase1.psd1', 'VaultDR-Phase2.psd1') {
             $workflow = Import-PowerShellDataFile -Path (Get-PASTestModulePath ('Recipes/Vault/Workflows/' + $file))
-            $expected += @($workflow.Steps | ForEach-Object { [string]$_.Id })
+            $expected += @($workflow.Steps | ForEach-Object { [string]$_.Id } | Where-Object { $_ -notin @('management-endpoint', 'hardening-services') -and $_ -notmatch '^(harden$|harden-|hardening-)' })
         }
         (@(Get-PASStageCatalog -Component DR | ForEach-Object { $_.Stage }) -join ',') | Should -Be ($expected -join ',')
+    }
+    It 'releases the DR key relay only after the Primary Vault installer in <_>' -ForEach @('VaultPrimary.psd1', 'VaultPrimary-Phase1.psd1', 'VaultPrimaryOnly.psd1') {
+        # Lab run 75a5: the DR lane copied the keys from the Primary while its Vault installer ran, and the
+        # installer had WinRM briefly unavailable, so the relay failed. The keys are relayed after the installer.
+        $steps = @((Import-PowerShellDataFile -Path (Get-PASTestModulePath ('Recipes/Vault/Workflows/' + $_))).Steps)
+        $ids = @($steps | ForEach-Object { [string]$_.Id })
+        $publisher = @($steps | Where-Object { @($_['Publishes']) -contains 'primary-keys' })
+        $publisher.Count | Should -Be 1
+        $ids.IndexOf([string]$publisher[0].Id) | Should -BeGreaterOrEqual $ids.IndexOf('install-server')
     }
     It 'lists the PTA stages with the restart after the vendor installer' {
         $stages = @(Get-PASStageCatalog -Component PTA | ForEach-Object { $_.Stage })

@@ -50,6 +50,16 @@ Describe 'Lanes of a parallel run' {
         $lanes[1].Join | Should -BeTrue
         @($lanes[1].Components).Count | Should -Be 0
     }
+    It 'accepts a plan without components (a join-only run)' {
+        # 3.0 runs every configuration through the lanes; an empty plan failed to bind PlanItems.
+        $config = New-LaneConfig -DomainMode Existing -Join @('h-extra') -Components @()
+        $lanes = @(InModuleScope PASeasyInstall -Parameters @{ Config = $config } {
+                param($Config)
+                Get-PASRunLanes -Config $Config -PlanItems @()
+            })
+        ($lanes | ForEach-Object { $_.Name }) -join ',' | Should -Be 'h-extra'
+        $lanes[0].Join | Should -BeTrue
+    }
     It 'installs a component on the Vault server after the Vault' {
         $config = New-LaneConfig @(@('vault', 'Vault', 'h-one'), @('pvwa01', 'PVWA', 'h-one'))
         $lanes = @(Get-Lanes $config)

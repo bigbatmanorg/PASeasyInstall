@@ -1,3 +1,7 @@
+# PASeasyInstall 3.0 preview1 — lab-first candidate
+
+**Qualification required.** This is a modified source checkout, not a verified release. Start with `HANDOFF.md` and `Docs/ARCHITECTURE-3.0.md`. Extract on a Windows PowerShell 5.1 controller and run `Start-PASeasyInstall.cmd` (or `./Start-PASeasyInstall.ps1`); use `-Backend Mock` to inspect the desktop without contacting servers. Vendor hardening is off by default. Workstation IP is not required. Use only in an isolated lab with authenticated management. The following original documentation is retained for vendor and CLI context; where it describes mandatory hardening or legacy security policy, the new architecture document takes precedence.
+
 # PASeasyInstall
 
 **Builds a CyberArk PAM self-hosted lab on servers you provide, from one Windows computer.** You point it at your

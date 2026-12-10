@@ -71,7 +71,7 @@ function Install-PASDomainController {
         [securestring]$LabPassword,
 
         [ValidateSet('Secure', 'Lab')]
-        [string]$SecurityProfile = 'Secure',
+        [string]$SecurityProfile = 'Lab',
 
         [switch]$Wait,
 

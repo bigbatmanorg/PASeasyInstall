@@ -230,6 +230,16 @@ function Invoke-PAPacliSecretCommand {
         $statement = $null
     }
 }
+function Test-PAVaultTcpPort {
+    # Throws unless a TCP connection to the Vault port opens within -TimeoutMilliseconds.
+    param([ValidatePattern('^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$')][string]$Address, [int]$Port = 1858, [int]$TimeoutMilliseconds = 3000)
+    $tcp = New-Object Net.Sockets.TcpClient
+    try {
+        $connect = $tcp.BeginConnect($Address, $Port, $null, $null)
+        if (-not $connect.AsyncWaitHandle.WaitOne($TimeoutMilliseconds)) { throw "TCP $Port timed out on $Address" }
+        $tcp.EndConnect($connect)
+    } finally { $tcp.Close() }
+}
 function Open-PAPacliVaultSession {
     # -Address: the Vault as seen from this server. Default: this server is the Vault.
     param([string]$Pacli, [string]$Password, [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$')][string]$Address = '127.0.0.1')

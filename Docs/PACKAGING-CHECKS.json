@@ -1,0 +1,12 @@
+{
+  "public_commands": 27,
+  "manifest_public_match": true,
+  "valid_json_files": 3,
+  "bash_recipe_syntax_checked": 6,
+  "bash_syntax_failures": [],
+  "python_lab_tests": "2 passed",
+  "powershell_tests": "not run (Windows PowerShell unavailable)",
+  "changed_original_files": 37,
+  "added_files": 7,
+  "removed_files": 2
+}

@@ -25,7 +25,8 @@ Describe 'Public command list' {
     It 'uses the PAS prefix and none of the old names' {
         # Start-PASeasyInstall, the command that opens the desktop window, is the one name outside the PAS scheme.
         foreach ($name in @($script:publicNames | Where-Object { $_ -ne 'Start-PASeasyInstall' })) {
-            $name | Should -Match '^(Install|New|Test|Get|Export|Import|Wait|Resume|Stop)-PAS[A-Z][A-Za-z]+$'
+            # Invoke-PASRecipe (3.0): runs one shipped recipe on an idle target for troubleshooting.
+            $name | Should -Match '^(Install|New|Test|Get|Export|Import|Wait|Resume|Stop|Invoke)-PAS[A-Z][A-Za-z]+$'
             $name | Should -Not -Match 'PASeasy|PAExec|PAEasy|PASEnvironment|PASDeployment|PTA'
         }
         foreach ($old in 'Invoke-PASeasyInstall', 'Test-PASEnvironment', 'Get-PASEnvironmentPlan', 'Save-PASEnvironment',

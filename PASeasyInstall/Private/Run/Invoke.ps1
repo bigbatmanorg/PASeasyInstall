@@ -198,7 +198,8 @@ function Invoke-PASComponentInstall {
         [pscredential]$Credential,
         [securestring]$VaultAdminPassword,
         [securestring]$LabPassword,
-        [string]$SecurityProfile = 'Secure',
+        [string]$SecurityProfile = 'Lab',
+        [switch]$Hardening,
         # Recipe options of the component (configuration key components[].options). They win over defaults.
         [hashtable]$Options = @{},
         # Lab deviations to add to security.overrides, e.g. @{ 'CPM.AllowPinnedLeafTrust' = $true }.
@@ -226,7 +227,8 @@ function Invoke-PASComponentInstall {
         ExistingVaultAddress = $VaultAddress.Trim()
         Instances = @($instance)
         Media = @{ $Type = (Select-PASComponentMedia -Type $Type -MediaPath $MediaPath) }
-        SecurityProfile = $SecurityProfile
+        SecurityProfile = 'Lab'
+        Hardening = [bool]$Hardening
         AcceptEula = [bool]$AcceptEula
     }
     $component = $configuration.components[0]

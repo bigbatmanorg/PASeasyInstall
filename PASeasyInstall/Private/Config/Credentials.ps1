@@ -62,9 +62,7 @@ function Get-PASInstallRequirement {
 function Assert-PASLabPassword {
     # -LabPassword means "one password for every server and every secret". Only the Lab profile allows it.
     param($Configuration, [securestring]$LabPassword)
-    if ($LabPassword -and [string]$Configuration.security.profile -ne 'Lab') {
-        throw '-LabPassword (one password for everything) is only allowed with the Lab security profile. Add -SecurityProfile Lab (or set security.profile to Lab in the configuration), or pass the credentials separately.'
-    }
+    # A shared lab password is an explicit caller choice.
 }
 
 function Resolve-PASInstallCredential {

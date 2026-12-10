@@ -1,4 +1,4 @@
-﻿# One run = one deployment = one controller process. Components are installed one after the other.
+# One run = one deployment = one controller process. Components are installed one after the other.
 function Assert-PASWindowsController {
     if ($env:OS -ne 'Windows_NT' -or $PSVersionTable.PSEdition -ne 'Desktop') {
         throw 'Qualified deployment controller requires Windows PowerShell 5.1 on Windows. Planning and diagnostics are available elsewhere.'
@@ -836,7 +836,7 @@ function Invoke-PASVaultSequence {
     $drHost = $null
     if ($dr.Count) { $drHost = $Config.hosts[[string]$dr[0].host] }
     $profile = New-PASProfile -Mode $mode -PrimaryIP ([string]$winHost.address) -DRIP $(if ($drHost) { [string]$drHost.address }else { '' }) `
-        -ControllerIP ([string]$Config.controllerAddress) -PrimaryUser ([string]$winHost.user) `
+        -ControllerIP '' -PrimaryUser ([string]$winHost.user) `
         -DRUser $(if ($drHost) { [string]$drHost.user }else { 'Administrator' }) -MediaPath ([string]$Config.mediaRoot) -MediaOverrides $Config.media `
         -InstallerName ([string](Get-PASValue (Get-PASValue $Config 'options' @{}) 'installerName' '')) `
         -InstallerCompany ([string](Get-PASValue (Get-PASValue $Config 'options' @{}) 'installerCompany' '')) `
@@ -851,13 +851,13 @@ function Invoke-PASVaultSequence {
             $Config.security.overrides.Contains('WinRM.RequireHTTPS')) { $secure = [bool]$Config.security.overrides['WinRM.RequireHTTPS'] }
         $inv.Values.Settings.Management.WinRMPort = if ($secure) { 5986 }else { 5985 }
         $inv.Values.Settings.Hardening.AllowRDP = $false
-        if ($Config.security.profile -eq 'Lab' -and
-            $Config.security.overrides.Contains('Vault.AllowRDP')) { $inv.Values.Settings.Hardening.AllowRDP = [bool]$Config.security.overrides['Vault.AllowRDP'] }
         # -SkipHardening: the hardening steps of the Vault workflows stay in place and do nothing.
-        $inv.Values.Settings.Hardening.Skip = ($Config.security.profile -eq 'Lab' -and
-            $Config.security.overrides.Contains('Vault.ApplyHardening') -and -not [bool]$Config.security.overrides['Vault.ApplyHardening'])
+        $inv.Values.Settings.Hardening.Skip = -not [bool](Get-PASValue $Config.security.overrides 'Vault.ApplyHardening' $false)
         foreach ($target in @($inv.Targets.Keys)) {
-            $inv.Targets[$target]['UseSSL'] = $secure
+            $hostRecord = if ($target -eq 'dr') { $drHost } else { $winHost }
+            $inv.Targets[$target]['UseSSL'] = [bool](Get-PASValue $hostRecord 'useSsl' $secure)
+            if ($hostRecord.Contains('port')) { $inv.Targets[$target]['Port'] = [int]$hostRecord.port }
+            $inv.Targets[$target]['ConfigurationName'] = @('Microsoft.PowerShell')
             if ($Config.security.profile -eq 'Lab') {
                 foreach ($flag in @('WinRM.SkipCACheck', 'WinRM.SkipCNCheck')) {
                     if ($Config.security.overrides.Contains($flag)) {
@@ -1072,9 +1072,9 @@ function Invoke-PASRunControllerCore {
         $parallel = ([string](Get-PASValue (Get-PASValue $config 'execution' $null) 'mode' 'Sequential') -eq 'Parallel')
         if ($Resume) {
             if ($parallel) {
-                Write-PASRunEvent $dir 'RunResumed' 'Continuing the run: servers that are installed and verified are left alone; on the others the finished steps are checked again (read-only, nothing is installed twice), then the rest is installed'
+                Write-PASRunEvent $dir 'RunResumed' 'Continuing from the recorded checkpoints; uncertain operations are reconciled without starting another installer.'
             } else {
-                Write-PASRunEvent $dir 'RunResumed' 'Continuing the run: on every server the finished steps are checked again (read-only, nothing is installed twice), then the rest is installed'
+                Write-PASRunEvent $dir 'RunResumed' 'Continuing from recorded checkpoints; uncertain operations are reconciled without starting another installer.'
             }
         }
         if (-not $Resume) {

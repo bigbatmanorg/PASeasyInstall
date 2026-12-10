@@ -1,4 +1,4 @@
-﻿# The data behind the desktop window: what the user chose and what follows from it.
+# The data behind the desktop window: what the user chose and what follows from it.
 # Nothing here opens a window or calls the installer, so every function can be tested on its own.
 
 $script:PASUIComponentTypes = @('PVWA', 'CPM', 'PSM', 'PSMP', 'HTML5GW', 'PTA')
@@ -110,7 +110,7 @@ function New-PASUIState {
         # The HTML5 Gateway on the PSM for SSH server (one server less), or on a server of its own.
         ColocateGw = $true
         # Advanced: apply the vendor hardening. Off: the lab is installed without it (New-PASLabConfiguration -SkipHardening).
-        Hardening = $true
+        Hardening = $false
         ExistingVault = ''
         # Active Directory: None, New (a new forest on one more server) or Existing.
         Domain = 'None'
@@ -920,13 +920,11 @@ function Get-PASUICommandText {
     if ($State.VaultMode -eq 'Existing') {
         $command += ' -ExistingVaultAddress ' + [string]$State.ExistingVault
     }
-    $command += ' -ControllerAddress ' + [string]$State.Controller + ' -Media $media -SecurityProfile Lab'
+    $command += ' -Media $media'
     if ($State.VaultMode -ne 'Existing') {
         $command += " -KeysFolder '" + ([string]$State.KeysFolder).Trim().Trim('"').Replace("'", "''") + "'"
     }
-    if (-not $State.Hardening) {
-        $command += ' -SkipHardening'
-    }
+    if ($State.Hardening) { $command += ' -Hardening' }
     if ($State.AcceptEula) {
         $command += ' -AcceptEula'
     }

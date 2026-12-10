@@ -76,7 +76,8 @@ function Install-PASPSM {
         [securestring]$LabPassword,
 
         [ValidateSet('Secure', 'Lab')]
-        [string]$SecurityProfile = 'Secure',
+        [string]$SecurityProfile = 'Lab',
+        [switch]$Hardening,
 
         [hashtable]$Options = @{},
 
@@ -101,7 +102,8 @@ function Install-PASPSM {
         Credential = $Credential
         VaultAdminPassword = $VaultAdminPassword
         LabPassword = $LabPassword
-        SecurityProfile = $SecurityProfile
+        SecurityProfile = 'Lab'
+        Hardening = [bool]$Hardening
         Options = $componentOptions
         Wait = $Wait
         PlanOnly = $PlanOnly

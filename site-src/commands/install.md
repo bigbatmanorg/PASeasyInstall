@@ -82,7 +82,7 @@ Passwords are kept in memory only. They are never written to a file, a log or a 
 | `-ComputerName` | IP address or DNS name of the server that becomes the Primary Vault. A dedicated Windows server that is not a domain member. |
 | `-DRComputerName` | IP address or DNS name of the server that becomes the DR Vault. Leave it out for a Primary only. |
 | `-MediaPath` | Folder that holds the CyberArk Vault installer media: the full bundle ZIP, or the Server, PACLI, Disaster Recovery and "Vault Ansible Role" ZIPs, with license.xml and the VC++ runtimes. |
-| `-ControllerAddress` | IPv4 address of this controller as the Vault servers see it. The hardened Vault firewall is opened for it. Default: the local address that routes to -ComputerName. |
+| `-ControllerAddress` | Legacy compatibility parameter; no workstation IP is required or enforced. |
 | `-Name` | Name of the environment (letters, digits, dot, dash, underscore). Runs are listed under it. Default: MyPAM. |
 | `-Credential` | Local administrator of the Primary Vault server. Asked for when missing. The default account name is Administrator; to use another account pass it here. |
 | `-DRCredential` | Local administrator of the DR server. The account name must be the same as on the Primary; the password may differ. Asked for when missing. |

@@ -15,8 +15,8 @@
 #   keysFolder       the folder with the Vault keys, typed into the Vault keys box (needed for a new Vault)
 #   separateCpm      true: CPM gets a server of its own (the check box of the Lab step is switched off)
 #   separateGateway  true: the HTML5 Gateway gets a server of its own (the check box of the Lab step is switched off)
-#   hardening        false: 'Apply the vendor hardening' is switched off (needs advanced); the review
-#                    step and the confirmation must say that the servers will not be hardened
+#   hardening        true: 'Apply the vendor hardening' is switched on (needs advanced). Default (3.0): off, and
+#                    the review step and the confirmation must say that the servers will not be hardened
 #   labFile          a saved lab file: it is opened first, as "Open a saved lab file" does, and the walk goes on
 #                    from the Media step with the choices of that file (preset, counts and domain are then left out)
 #   labName          name of the lab (Mock backend: a name with "fail" makes the first install step fail)
@@ -448,14 +448,17 @@ function Invoke-PASUITestWalk {
         if (-not $S.Advanced) {
             Invoke-PASUITestClick 'opt-advanced'
         }
-        Assert-PASUIShown 'view' 'Address of this computer' 'the advanced view shows the network card'
-        Assert-PASUIShown 'view' 'Apply the vendor hardening' 'the advanced view offers to install without hardening'
+        # 3.0: no address of this computer is asked (no controller-scoped firewall or RDP policy).
+        Assert-PASUITest (-not ((Get-PASUIShownText (Get-PASUITestRegion 'view')) -cmatch 'Address of this computer')) 'the advanced view asks for no address of this computer'
+        Assert-PASUIShown 'view' 'Apply the vendor hardening' 'the advanced view offers the vendor hardening'
     }
-    $unhardened = ($Scenario.PSObject.Properties['hardening'] -and -not [bool]$Scenario.hardening)
-    if ($unhardened) {
+    # 3.0: the vendor hardening is off unless the operator switches it on (Advanced).
+    $hardened = ($Scenario.PSObject.Properties['hardening'] -and [bool]$Scenario.hardening)
+    $unhardened = -not $hardened
+    if ($advanced -and [bool]$S.Hardening -ne $hardened) {
         Invoke-PASUITestClick 'f-hardening'
-        Assert-PASUITest (-not [bool]$S.Hardening) 'the vendor hardening is switched off'
     }
+    Assert-PASUITest ([bool]$S.Hardening -eq $hardened) ('the vendor hardening is switched ' + $(if ($hardened) { 'on' } else { 'off' }))
     if ($existing) {
         Set-PASUITestField 'f-existing' $existing
     }
@@ -552,8 +555,10 @@ function Invoke-PASUITestWalk {
     Assert-PASUIShown 'view' 'Install the lab' 'the plan is valid and can be installed'
     if ($unhardened) {
         Assert-PASUIShown 'view' 'will NOT be hardened' 'the review step says that the servers will not be hardened'
-        $skipped = @($S.Configuration.security.overrides.Keys | Where-Object { [string]$_ -like '*.ApplyHardening' -and -not [bool]$S.Configuration.security.overrides[$_] })
-        Assert-PASUITest ([bool]$skipped.Count) 'the configuration applies no vendor hardening'
+        $applied = @($S.Configuration.security.overrides.Keys | Where-Object { [string]$_ -like '*.ApplyHardening' -and [bool]$S.Configuration.security.overrides[$_] })
+        $execution = $S.Configuration['execution']
+        $requested = ($execution -and $execution.Contains('hardening') -and [bool]$execution['hardening'])
+        Assert-PASUITest (-not $applied.Count -and -not $requested) 'the configuration applies no vendor hardening'
     } else {
         Assert-PASUITest (-not ((Get-PASUIShownText $ui.PageHost) -match 'will NOT be hardened')) 'a hardened lab shows no warning about hardening'
     }

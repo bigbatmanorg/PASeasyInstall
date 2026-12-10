@@ -351,7 +351,9 @@ Describe 'Engine durable verifier recovery without action replay' {
                 $s
             ) Invoke-PASWorkflow $w $i -StateRoot $s -RunId durable001 -VaultAddress 192.0.2.99 -Resume -Quiet } $wf $inv $state
         $global:PAEasyDurableEngine.ActionCount | Should -Be 1
-        @($global:PAEasyDurableEngine.Timeouts) | Should -Be @(23, 23, 23, 23, 23, 23)
+        # Two durable checks (first run, first resume). The second resume keeps the verified checkpoint of a
+        # succeeded script step (3.0: only transfers and verify steps are checked again on resume).
+        @($global:PAEasyDurableEngine.Timeouts) | Should -Be @(23, 23, 23, 23)
     }
     It 'does not let explicit Retry bypass an outstanding verifier and relaunch its action' {
         $global:PAEasyDurableEngine.FailObserve = $true

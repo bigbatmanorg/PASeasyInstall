@@ -4,21 +4,12 @@ $ErrorActionPreference = 'Stop'
 $paths = @(Get-PASeasyVaultWorkspacePaths $Settings)
 $changed = @($paths | Where-Object { -not(Test-Path -LiteralPath $_) }).Count -gt 0
 Protect-PASeasyVaultWorkspace $Settings
-# No outbound exception is needed: the PADR service maintains its own scoped rules (CYBERARK_RULE_PADR_SERVER,
-# outbound TCP 1858 to the configured primary only), observed on hardened DR Vaults.
-$outbound = @()
-$policy = [ordered]@{
-    schemaVersion = 1; Role = $Role
-    ControllerAddress = [string]$Settings.Management.ControllerAddress
-    AllowedTargetIPs = @([string]$Settings.PrimaryIP, [string]$Settings.DRIP)
-    WinRMPort = [int]$Settings.Management.WinRMPort
-    Endpoint = [string]$Settings.Management.Endpoint
-    User = [string]$Settings.Management.User
-    Outbound = $outbound
-}
+# Capture the existing authenticated management listener. No source-IP policy.
+$listeners = @(Get-WSManInstance -ResourceURI winrm/config/Listener -Enumerate | ForEach-Object {
+    @{ Address = [string]$_.Address; Transport = [string]$_.Transport; Port = [int]$_.Port; Hostname = [string]$_.Hostname; CertificateThumbprint = [string]$_.CertificateThumbprint }
+})
+if (-not $listeners.Count) { throw 'No existing WinRM listener was found; configure standard WinRM first.' }
+$policy = @{ schemaVersion = 2; Role = $Role; Listeners = $listeners }
 $file = Join-Path $Settings.AutomationRoot 'management-policy.json'
 Write-PASeasyVaultOwnedFile $file ([Text.Encoding]::UTF8.GetBytes(($policy | ConvertTo-Json -Depth 6)))
-[pscustomobject]@{
-    Changed = $changed
-    Message = "paths ready; management policy limits WinRM to $($policy.ControllerAddress)"
-}
+[pscustomobject]@{ Changed = $changed; Message = 'Workspace prepared; existing WinRM listener configuration recorded for recovery' }

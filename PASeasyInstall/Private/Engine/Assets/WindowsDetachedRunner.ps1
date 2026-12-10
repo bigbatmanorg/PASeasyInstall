@@ -70,7 +70,9 @@ try {
     $workerMarkersSet = $true
     $result = & $hostScript -Directory $Directory -DeleteInputs -RequireProtectedInputs
     $output = [string]$result.Output
-    [IO.File]::WriteAllText((Join-Path $Directory 'stdout.log'), $output, (New-Object System.Text.UTF8Encoding($false)))
+    $stdoutPath = Join-Path $Directory 'stdout.log'
+    if (-not (Test-Path -LiteralPath $stdoutPath)) { [IO.File]::WriteAllText($stdoutPath, $output, (New-Object System.Text.UTF8Encoding($false))) }
+    [IO.File]::AppendAllText($stdoutPath, "`n[$([DateTime]::UtcNow.ToString('o'))] Recipe returned, exit code $($result.ExitCode)`n", (New-Object System.Text.UTF8Encoding($false)))
     $ownerAcl = [Security.AccessControl.FileSecurity]::new()
     $ownerAcl.SetOwner([Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'))
     Invoke-PASeasyWithRestorePrivilege { ([IO.FileInfo]::new((Join-Path $Directory 'stdout.log'))).SetAccessControl($ownerAcl) }

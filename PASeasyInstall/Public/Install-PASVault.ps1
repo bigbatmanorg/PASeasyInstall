@@ -3,7 +3,7 @@ function Install-PASVault {
     .SYNOPSIS
     Installs a CyberArk Primary Vault, or a Primary and DR Vault pair, on servers you provide.
     .DESCRIPTION
-    Installs and hardens the Primary Vault on -ComputerName. With -DRComputerName a DR Vault is installed
+    Installs the Primary Vault on -ComputerName. Vendor hardening is optional (-Hardening). With -DRComputerName a DR Vault is installed
     on a second server in the same run and replication is verified. A DR Vault can only be installed
     together with a new Primary Vault: adding DR to a Vault that already exists is not supported.
 
@@ -29,8 +29,7 @@ function Install-PASVault {
     Folder that holds the CyberArk Vault installer media: the full bundle ZIP, or the Server, PACLI,
     Disaster Recovery and "Vault Ansible Role" ZIPs, with license.xml and the VC++ runtimes.
     .PARAMETER ControllerAddress
-    IPv4 address of this controller as the Vault servers see it. The hardened Vault firewall is opened
-    for it. Default: the local address that routes to -ComputerName.
+    Legacy compatibility parameter; no workstation IP is required or enforced.
     .PARAMETER Name
     Name of the environment (letters, digits, dot, dash, underscore). Runs are listed under it.
     Default: MyPAM.
@@ -38,8 +37,7 @@ function Install-PASVault {
     Local administrator of the Primary Vault server. Asked for when missing. The default account name
     is Administrator; to use another account pass it here.
     .PARAMETER DRCredential
-    Local administrator of the DR server. The account name must be the same as on the Primary; the
-    password may differ. Asked for when missing.
+    Local administrator of the DR server. Asked for when missing.
     .PARAMETER VaultAdminPassword
     Password to set for the Vault user Administrator. Printable ASCII without double quotes.
     .PARAMETER MasterPassword
@@ -49,10 +47,7 @@ function Install-PASVault {
     .PARAMETER LabPassword
     One password for every server account and every Vault password. Only with -SecurityProfile Lab.
     .PARAMETER SecurityProfile
-    Secure (default): WinRM over HTTPS with a trusted certificate, no RDP to the hardened Vault.
-    Lab: accepts self-signed WinRM certificates and keeps RDP from the controller to the Vault open.
-    Every lab deviation is listed as a warning.
-    Only the Lab profile was tested; Secure is not qualified.
+    Legacy compatibility parameter. Lab-first behavior is used. Use authenticated WinRM on an isolated lab network.
     .PARAMETER LicenseFile
     Vault license (.xml). Default: the license found in -MediaPath.
     .PARAMETER KeysFolder
@@ -108,7 +103,8 @@ function Install-PASVault {
         [securestring]$LabPassword,
 
         [ValidateSet('Secure', 'Lab')]
-        [string]$SecurityProfile = 'Secure',
+        [string]$SecurityProfile = 'Lab',
+        [switch]$Hardening,
 
         [string]$LicenseFile = '',
 
@@ -134,12 +130,7 @@ function Install-PASVault {
     # Primary and DR use the same local account name (their passwords may differ).
     $user = Get-PASAccountName -Credential $Credential -Default 'Administrator'
     $drUser = Get-PASAccountName -Credential $DRCredential -Default $user
-    if ($withDR -and $drUser -ne $user) {
-        throw "Primary and DR must use the same local account name (found '$user' and '$drUser'). Use the same account on both servers; the passwords may differ."
-    }
-    if (-not $ControllerAddress) {
-        $ControllerAddress = Get-PASControllerAddressFor -ComputerName $ComputerName.Trim()
-    }
+    # Different Windows administrators are supported; no workstation IP is required.
 
     # Installer media: one package per kind from the folder; explicit files win.
     $media = Get-PASMediaSelection -Inventory (Get-PASMediaInventory -Path $mediaFolder)
@@ -165,7 +156,8 @@ function Install-PASVault {
         VaultMode = $vaultMode
         PrimaryAddress = $ComputerName.Trim()
         DRAddress = $DRComputerName.Trim()
-        ControllerAddress = $ControllerAddress.Trim()
+        ControllerAddress = ''
+        Hardening = [bool]$Hardening
         Username = $user
         Media = $media
         SecurityProfile = $SecurityProfile

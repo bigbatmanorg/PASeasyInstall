@@ -41,7 +41,8 @@ Describe 'Public domain join payload generation' {
     It 'refuses string security flags that would cast false text to true' {
         $c = New-PASConfigurationTemplate -Template Vault -Path (Join-Path $TestDrive 'bool.json') -WhatIf
         $c.security.profile = 'Lab'
-        $c.security.overrides = @{'Vault.AllowRDP' = 'false' }
+        # Vault.AllowRDP is dropped by the 3.0 normalization; a supported override keeps the check meaningful.
+        $c.security.overrides = @{'PVWA.ValidateTLS' = 'false' }
         (Test-PASConfiguration -Configuration $c).Issues -join ' ' | Should -Match 'JSON boolean'
     }
 }

@@ -75,4 +75,27 @@ Describe 'Start-PASUploadProcess with the real upload script' -Skip:($env:OS -ne
         $result.ExitCode | Should -Be 1
         $result.Error | Should -Match 'no-such-folder'
     }
+    It 'protects only its own work folder, never the shared temp folder' {
+        # Lab run 602a3aef (3.0 preview): protecting the temp folder itself re-stamped its ACL over every entry,
+        # 9 to 40 seconds per upload, and removed the inherited permissions of the user's temp folder.
+        $source = Join-Path $TestDrive 'source3.bin'
+        [IO.File]::WriteAllBytes($source, [byte[]](1..10))
+        $result = InModuleScope PASeasyInstall -Parameters @{ Source = $source; Destination = (Join-Path $TestDrive 'destination3.bin') } {
+            param($Source, $Destination)
+            Mock Protect-PASDirectory {
+                $script:protectedPaths += @($Path)
+                New-Item -ItemType Directory -Path $Path -Force | Out-Null
+            }
+            $script:protectedPaths = @()
+            $r = Start-PASUploadProcess -Target @{ Protocol = 'Local' } -Credentials @{} -LocalPath $Source -RemotePath $Destination
+            @{ Result = $r; Protected = $script:protectedPaths }
+        }
+        $result.Result.ExitCode | Should -Be 0
+        $temp = [IO.Path]::GetTempPath().TrimEnd('\')
+        $result.Protected.Count | Should -BeGreaterThan 0
+        foreach ($path in $result.Protected) {
+            ([IO.Path]::GetFullPath($path).TrimEnd('\')) | Should -Not -Be $temp
+            (Split-Path -Parent ([IO.Path]::GetFullPath($path).TrimEnd('\'))) | Should -Be $temp
+        }
+    }
 }

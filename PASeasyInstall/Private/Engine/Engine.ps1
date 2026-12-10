@@ -444,7 +444,12 @@ function Invoke-PASWorkflow {
                 [bool](Get-PASValue $current 'revalidationFailed' $false)))
             if ($revalidate -and -not $retrying) {
                 try {
-                    $how = Test-PASStepCompleted $plan $step $Credentials $inputs $scope $kind $StateRoot $RunId $Secrets $outputs $runtimeValues $current $context
+                    # A completed prerequisite can be intentionally changed by a later
+                    # install/hardening step. Do not re-run every obsolete postcondition.
+                    # Transfer and final functional tests are meaningful on resume.
+                    if ($kind -eq 'Transfer' -or $kind -eq 'Verify' -or $id -match '^verify-') {
+                        $how = Test-PASStepCompleted $plan $step $Credentials $inputs $scope $kind $StateRoot $RunId $Secrets $outputs $runtimeValues $current $context
+                    } else { $how = 'previously acknowledged and verified checkpoint retained' }
                     $needsRebootData = @($plan.Steps | Where-Object { [string](Get-PASValue $_ 'RebootRequiredFrom' '') -eq $id }).Count -gt 0
                     if ($needsRebootData -and -not $outputs.ContainsKey($id)) {
                         if ($mode -ne 'Detached' -or
@@ -489,7 +494,7 @@ function Invoke-PASWorkflow {
                     # The error text of the earlier attempt must not end up in this attempt's "Succeeded" message.
                     $current.message = ''
                     Add-PASEvent $context 'TaskReconciling' $id 'Action acknowledged; reconciling or repeating only its independent verification'
-                } elseif ($kind -in @('Wait', 'Verify') -or ($kind -in @('Transfer', 'Relay') -and $status -ne 'Failed')) {
+                } elseif ($kind -in @('Wait', 'Verify', 'Transfer') -or ($kind -eq 'Relay' -and $status -ne 'Failed')) {
                     Add-PASEvent $context 'TaskRestarted' $id "idempotent $kind step was $status; repeating with content verification"
                 } elseif ($kind -eq 'Reboot' -and
                     $status -in @('Dispatched', 'Running', 'Unknown') -and
@@ -559,6 +564,12 @@ function Invoke-PASWorkflow {
             }
             if ($retrying -and $current) {
                 Add-PASEvent $context 'TaskRetryAuthorised' $id "operator authorised re-execution (previous status $($current.status))" 'Warning'
+                # Explicit retry must never start another still-active installer.
+                if (($mode -eq 'Detached' -or $durableBash) -and (Get-PASValue $current 'attemptId' '')) {
+                    $old = Get-PASDetachedStatus $plan.Target $Credentials ([string]$current.attemptId)
+                    if ($old.state -in @('Running','Dispatched','Interrupted') -or (Get-PASValue $old 'workerActive' $false)) { throw 'PAExecUnknown: previous remote job is still active; resume observation instead of retrying.' }
+                    if ($old.state -eq 'Succeeded') { throw 'Previous installer already succeeded. Resume without -RetryStep to reconcile its result.' }
+                }
                 $current.previousAttempts = @(@(Get-PASValue $current 'previousAttempts' @()) + @([string]$current.attemptId))
             }
             $dispatched = $false
@@ -596,8 +607,35 @@ function Invoke-PASWorkflow {
                         }
                     }
                 }
+                # PSM continuation nodes exist for the vendor's bounded reboot protocol.
+                # Avoid dispatching no-op persistent jobs after a stage completed.
+                if (-not $reconciled -and $id -match '^(.*)-pass([23])$' -and (Get-PASValue (Get-PASValue $inputs 'Settings' @{}) 'Type' '') -eq 'PSM') {
+                    $base = $Matches[1]; $pass = [int]$Matches[2]
+                    $prev = if ($pass -eq 2) { $base } else { $base + '-pass2' }
+                    if ($outputs.ContainsKey($prev) -and (Get-PASValue $outputs[$prev] 'RebootRequired' $null) -eq $false) {
+                        $current.status = 'Skipped'; $current.verified = $true
+                        $current.data = @{RebootRequired = $false}; $outputs[$id] = $current.data
+                        $current.message = 'Previous vendor pass completed without continuation'
+                        Add-PASEvent $context 'TaskSkipped' $id $current.message
+                    }
+                }
                 if ($current.status -ne 'Skipped') {
                     if (-not $reconciled) {
+                        # Probe from the actual Windows component host before any registration mutation.
+                        if ($kind -eq 'Script' -and $id -match '^register(-pass[23])?$' -and $plan.Target.Protocol -eq 'WinRM' -and $VaultAddress) {
+                            if ($VaultAddress -notmatch '^[A-Za-z0-9][A-Za-z0-9.-]{0,252}$') { throw 'Invalid Vault network address' }
+                            $networkProbe = @'
+$ErrorActionPreference = 'Stop'
+$tcp = New-Object Net.Sockets.TcpClient
+try {
+    $connect = $tcp.BeginConnect('__VAULT__', 1858, $null, $null)
+    if (-not $connect.AsyncWaitHandle.WaitOne(3000)) { throw 'Vault TCP 1858 connection timed out' }
+    $tcp.EndConnect($connect)
+} finally { $tcp.Close() }
+'@
+                            $null = Invoke-PASAdapterCommand -Target $plan.Target -Credentials $Credentials -Code ($networkProbe.Replace('__VAULT__', $VaultAddress)) -TimeoutSeconds 10
+                            Add-PASEvent $context 'VaultNetworkReady' $id "TCP 1858 reachable from $($plan.Target.ComputerName)"
+                        }
                         $current.status = 'Dispatched'
                         Save-PASState $context
                         $dispatched = ($kind -ne 'Wait')

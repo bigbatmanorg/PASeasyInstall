@@ -39,7 +39,7 @@ function Get-PASRunLanes {
          Kind        AD, Vault, DR or Server
          Join        $true when the server is joined to the domain before its components
          Components  ids of the components this lane installs, in plan order (AD and Vault lanes: their own) #>
-    param([Parameter(Mandatory)]$Config, [Parameter(Mandatory)][object[]]$PlanItems)
+    param([Parameter(Mandatory)]$Config, [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$PlanItems)
     $lanes = New-Object System.Collections.ArrayList
     $components = @($Config.components | Where-Object { $null -ne $_ })
     $joined = @()
@@ -705,7 +705,7 @@ function Invoke-PASRunLanes {
        (Set-PASLaneFailed); every other server is installed to the end.
        $Run.Installed then names the components that are installed.
        Throws the error of the lane that failed first; $Run.Target is then the engine target it failed in. #>
-    param([Parameter(Mandatory)][hashtable]$Run, [Parameter(Mandatory)][object[]]$PlanItems)
+    param([Parameter(Mandatory)][hashtable]$Run, [Parameter(Mandatory)][AllowEmptyCollection()][object[]]$PlanItems)
     $lanes = @(Get-PASRunLanes -Config $Run.Config -PlanItems $PlanItems)
     if (-not $lanes.Count) {
         return

@@ -60,6 +60,9 @@ function Invoke-PASHostTask {
     param([string]$Code, [hashtable]$Parameters, [string]$Contract, [int]$MaxOutput)
     $file = Join-Path ([IO.Path]::GetTempPath()) ('paeasy-task-' + [guid]::NewGuid().ToString('N') + '.ps1')
     $builder = New-Object System.Text.StringBuilder
+    $liveLog = if ($Directory) { Join-Path $Directory 'stdout.log' } else { '' }
+    $liveMarkers = @(Get-PASHostSecretMarkers $Parameters)
+    if ($liveLog) { [IO.File]::AppendAllText($liveLog, "[$([DateTime]::UtcNow.ToString('o'))] Recipe started`n", [Text.UTF8Encoding]::new($false)) }
     $truncated = $false
     $terminal = $null
     $exitCode = 0
@@ -88,6 +91,8 @@ function Invoke-PASHostTask {
                 }
             }
             if ($null -ne $line) {
+                $line = Protect-PASHostValue ([string]$line) $liveMarkers
+                if ($liveLog) { [IO.File]::AppendAllText($liveLog, ($line + "`n"), [Text.UTF8Encoding]::new($false)) }
                 if ($builder.Length -lt $MaxOutput) {
                     [void]$builder.Append($line)
                     [void]$builder.Append("`n")
@@ -155,6 +160,7 @@ function Invoke-PASHostTask {
         }
         return $result
     } catch {
+        if ($liveLog) { [IO.File]::AppendAllText($liveLog, ((Protect-PASHostValue ([string]$_.Exception.Message) $liveMarkers) + "`n"), [Text.UTF8Encoding]::new($false)) }
         $output = $builder.ToString()
         if ($output.Length -gt $MaxOutput) { $output = $output.Substring(0, $MaxOutput) + ' [TRUNCATED]' }
         return @{ Ok = $false; Terminal = $null; Output = $output; Error = ([string]$_.Exception.Message); ExitCode = $exitCode }
@@ -162,6 +168,36 @@ function Invoke-PASHostTask {
         Remove-Item -LiteralPath $file -Force -ErrorAction SilentlyContinue
     }
 }
+# Sanitize before the detached runner writes stdout/status on the target, not only
+# after retrieval by the controller. Only secret-bearing inputs contribute markers.
+function Get-PASHostSecretMarkers {
+    param($Value, [string]$Name = '')
+    if ($Value -is [System.Collections.IDictionary]) {
+        foreach ($key in $Value.Keys) { Get-PASHostSecretMarkers $Value[$key] ([string]$key) }
+    } elseif ($Name -match '(?i)password|secret|token|credential') {
+        if ($Value -is [pscredential]) { $Value.GetNetworkCredential().Password }
+        elseif ($Value -is [Security.SecureString]) { ([Net.NetworkCredential]::new('', $Value)).Password }
+        elseif ($Value -is [string] -and $Value) { $Value }
+    }
+}
+function Protect-PASHostValue {
+    param($Value, [string[]]$Markers)
+    if ($Value -is [string]) {
+        foreach ($marker in $Markers) { if ($marker) { $Value = $Value.Replace($marker, '[REDACTED]') } }
+        return $Value
+    }
+    if ($Value -is [System.Collections.IDictionary]) {
+        $clean = @{}
+        foreach ($key in $Value.Keys) {
+            $safeKey = Protect-PASHostValue ([string]$key) $Markers
+            $clean[$safeKey] = Protect-PASHostValue $Value[$key] $Markers
+        }
+        return , $clean
+    }
+    if ($Value -is [array]) { return , @(foreach ($item in $Value) { Protect-PASHostValue $item $Markers }) }
+    return $Value
+}
+
 if ($Directory) {
     try {
         $taskFile = Join-Path $Directory 'task.ps1'
@@ -199,35 +235,6 @@ if ($Directory) {
     }
 } else {
     $result = Invoke-PASHostTask $Code $Parameters $Contract $MaxOutput
-}
-# Sanitize before the detached runner writes stdout/status on the target, not only
-# after retrieval by the controller. Only secret-bearing inputs contribute markers.
-function Get-PASHostSecretMarkers {
-    param($Value, [string]$Name = '')
-    if ($Value -is [System.Collections.IDictionary]) {
-        foreach ($key in $Value.Keys) { Get-PASHostSecretMarkers $Value[$key] ([string]$key) }
-    } elseif ($Name -match '(?i)password|secret|token|credential') {
-        if ($Value -is [pscredential]) { $Value.GetNetworkCredential().Password }
-        elseif ($Value -is [Security.SecureString]) { ([Net.NetworkCredential]::new('', $Value)).Password }
-        elseif ($Value -is [string] -and $Value) { $Value }
-    }
-}
-function Protect-PASHostValue {
-    param($Value, [string[]]$Markers)
-    if ($Value -is [string]) {
-        foreach ($marker in $Markers) { if ($marker) { $Value = $Value.Replace($marker, '[REDACTED]') } }
-        return $Value
-    }
-    if ($Value -is [System.Collections.IDictionary]) {
-        $clean = @{}
-        foreach ($key in $Value.Keys) {
-            $safeKey = Protect-PASHostValue ([string]$key) $Markers
-            $clean[$safeKey] = Protect-PASHostValue $Value[$key] $Markers
-        }
-        return , $clean
-    }
-    if ($Value -is [array]) { return , @(foreach ($item in $Value) { Protect-PASHostValue $item $Markers }) }
-    return $Value
 }
 $result = ConvertTo-PASHostValue $result
 $markers = @(Get-PASHostSecretMarkers $Parameters)

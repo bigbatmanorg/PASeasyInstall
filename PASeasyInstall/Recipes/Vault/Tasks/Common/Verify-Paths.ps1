@@ -7,11 +7,11 @@ try {
     $entry = Assert-PASeasyVaultEntry $policy -Protected
     if ($entry.PSIsContainer) { throw 'Management policy is not a file' }
     $record = Get-Content -LiteralPath $policy -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ($record.schemaVersion -ne 1 -or $record.Role -cne $Role) { throw 'Management policy identity differs' }
+    if ($record.schemaVersion -ne 2 -or $record.Role -cne $Role) { throw 'Management policy identity differs' }
     [pscustomobject]@{
         Passed = $true
         Message = 'Vault workspace ownership and protected ACLs verified'
-        Evidence = @('all workspace trees admitted', 'stable SYSTEM/Administrators ownership', 'management policy staged')
+        Evidence = @('all workspace trees admitted', 'stable SYSTEM/Administrators ownership', 'existing WinRM listeners recorded')
     }
 } catch {
     [pscustomobject]@{

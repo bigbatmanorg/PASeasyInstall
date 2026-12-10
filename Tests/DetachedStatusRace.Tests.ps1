@@ -24,7 +24,8 @@ Describe 'Status of a detached Windows step whose worker ends while it is looked
 
             Mock Get-PASConnection { New-MockObject -Type System.Management.Automation.Runspaces.PSSession }
             Mock Get-PASAttemptRoot { $dir }
-            Mock Invoke-Command { & $ScriptBlock @ArgumentList }
+            # Get-PASDetachedStatus queries with -AsJob (bounded wait): evaluate here, hand the result back as a job.
+            Mock Invoke-Command { $out = & $ScriptBlock @ArgumentList; Start-Job -ScriptBlock { param($o) $o } -ArgumentList (,$out) }
             Mock Get-ScheduledTask { $null }
             # The worker writes its final status and ends exactly when the probe looks for its process.
             Mock Get-CimInstance -ParameterFilter { $ClassName -eq 'Win32_Process' } {
@@ -50,7 +51,8 @@ Describe 'Status of a detached Windows step whose worker ends while it is looked
 
             Mock Get-PASConnection { New-MockObject -Type System.Management.Automation.Runspaces.PSSession }
             Mock Get-PASAttemptRoot { $dir }
-            Mock Invoke-Command { & $ScriptBlock @ArgumentList }
+            # Get-PASDetachedStatus queries with -AsJob (bounded wait): evaluate here, hand the result back as a job.
+            Mock Invoke-Command { $out = & $ScriptBlock @ArgumentList; Start-Job -ScriptBlock { param($o) $o } -ArgumentList (,$out) }
             Mock Get-ScheduledTask { $null }
             Mock Get-CimInstance -ParameterFilter { $ClassName -eq 'Win32_Process' } { $null }
 

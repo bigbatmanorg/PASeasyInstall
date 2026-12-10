@@ -1,4 +1,4 @@
-﻿# PASeasyInstall desktop window (WPF, part of Windows; no other module is needed).
+# PASeasyInstall desktop window (WPF, part of Windows; no other module is needed).
 #
 # How it is built:
 #   Window.xaml    the shell of the window and every style
@@ -62,12 +62,14 @@ function Get-PASUILocalAddress {
     return ''
 }
 
-$S = New-PASUIState -Backend $Backend -StartDirectory $StartDirectory -ControllerAddress (Get-PASUILocalAddress)
+$S = New-PASUIState -Backend $Backend -StartDirectory $StartDirectory
 # The steps of every component type, by name: the run page counts only these, so that the number of steps
 # of a component is known from the start and does not change while it is installed.
 $Catalog = @{}
+$HardenedCatalog = @{}
 foreach ($type in @('Vault', 'DR', 'PVWA', 'CPM', 'PSM', 'PSMP', 'HTML5GW', 'PTA', 'AD', 'DomainJoin')) {
     $Catalog[$type] = @(Get-PASStageCatalog -Component $type | Sort-Object -Property Order | ForEach-Object { [string]$_.Stage })
+    $HardenedCatalog[$type] = @(Get-PASStageCatalog -Component $type -Hardening | Sort-Object -Property Order | ForEach-Object { [string]$_.Stage })
 }
 
 # ------------------------------------------------------------------ window
@@ -625,11 +627,9 @@ function Get-PASUIPlanArguments {
         Environment = ([string]$S.LabName).Trim()
         VaultMode = [string]$S.VaultMode
         Instances = @(Get-PASUIInstances $S)
-        ControllerAddress = ([string]$S.Controller).Trim()
         Username = 'Administrator'
         LinuxUsername = 'root'
         Media = $S.MediaSelection
-        SecurityProfile = 'Lab'
         KeysFolder = ''
         InstallerName = ([string]$S.InstallerName).Trim()
         InstallerCompany = ([string]$S.InstallerCompany).Trim()
@@ -660,10 +660,7 @@ function Get-PASUIPlanArguments {
     if ($S.VaultMode -ne 'Existing') {
         $arguments.KeysFolder = ([string]$S.KeysFolder).Trim().Trim('"')
     }
-    if (-not $S.Hardening) {
-        # Advanced, "Apply the vendor hardening" switched off: install and register, harden nothing.
-        $arguments.SkipHardening = $true
-    }
+    if ($S.Hardening) { $arguments.Hardening = $true }
     return $arguments
 }
 
@@ -1285,7 +1282,8 @@ function Set-PASUILabFromFile {
         $S.ExistingVault = [string]$Configuration['vault']['address']
     }
     # A lab that was saved without hardening (-SkipHardening) stays without it.
-    $S.Hardening = $true
+    $S.Hardening = $false
+    if ($Configuration['execution'] -and $Configuration['execution'].Contains('hardening')) { $S.Hardening = [bool]$Configuration['execution']['hardening'] }
     $overrides = $Configuration['security']['overrides']
     if ($overrides) {
         foreach ($name in @($overrides.Keys)) {
@@ -1472,9 +1470,9 @@ function Invoke-PASUIClick {
         '^act-install$' {
             $null = Get-PASUIFormAccounts
             $count = @(Get-PASUIServerSlots $S).Count
-            $what = "This installs CyberArk on $count server(s) and hardens the Vault server. It cannot be undone from here."
+            $what = "This installs CyberArk on $count server(s) and applies the vendor hardening. It cannot be undone from here."
             if (-not $S.Hardening) {
-                $what = "This installs CyberArk on $count server(s). The servers will NOT be hardened: you switched off the vendor hardening. It cannot be undone from here."
+                $what = "This installs CyberArk on $count server(s). The servers will NOT be hardened (Advanced: Apply the vendor hardening). It cannot be undone from here."
             }
             Show-PASUIConfirm 'Install the lab?' $what 'Install' { Start-PASUIInstall }
             return
@@ -1501,7 +1499,7 @@ function Invoke-PASUIClick {
             return
         }
         '^act-leaveout$' {
-            $progress = Get-PASUIRunProgress -Snapshot $S.Run -Catalog $Catalog -PlanItems $S.RunPlan
+            $progress = Get-PASUIRunProgress -Snapshot $S.Run -Catalog $(if ($S.Hardening) { $HardenedCatalog } else { $Catalog }) -PlanItems $S.RunPlan
             $S.LeaveOut = @(Get-PASUILeaveOutCandidates $S.Run $progress)
             if (-not $S.LeaveOut.Count) {
                 return

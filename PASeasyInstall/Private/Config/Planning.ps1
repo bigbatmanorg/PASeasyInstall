@@ -329,17 +329,6 @@ function New-PASComponentWorkflow {
             $verifyPath = 'Verify.sh'
         }
         $steps = @()
-        if ($mode -eq 'WindowsComponent') {
-            $steps += @{
-                Id = 'management'
-                Script = 'PrepareManagement.ps1'
-                Mode = 'Detached'
-                Critical = $true
-                Inputs = @{Settings = @{ConfigRef = ('Values.Components.' + $id) } }
-                Verify = 'VerifyManagement.ps1'
-                TimeoutSeconds = 600
-            }
-        }
         if ($Component.media) {
             $dst = if ($mode -eq 'WindowsComponent') { 'C:\ProgramData\PASeasyInstall\media\' + $id + '\installer.zip' }else { '/opt/paeasyinstall/media/' + $id + '/installer.zip' }
             $transfer = @{
@@ -406,6 +395,9 @@ function New-PASComponentWorkflow {
             }
         }
         $stages = @(Get-PASComponentStageNames $type)
+        $overrides = Get-PASValue (Get-PASValue $Configuration 'security' @{}) 'overrides' @{}
+        $applyHardening = [bool](Get-PASValue $overrides ($type + '.ApplyHardening') $false)
+        if (-not $applyHardening) { $stages = @($stages | Where-Object { $_ -ne 'Harden' }) }
         foreach ($stage in $stages) {
             $step = @{
                 Id = $stage.ToLowerInvariant()
@@ -486,7 +478,7 @@ function New-PASRuntimeInventory {
         $targets[$id] = @{ComputerName = [string]$host.address; Protocol = $(if ($linux) { 'SSH' }else { 'WinRM' });
             Runtime = $(if ($linux) { 'Bash' }else { 'WindowsPowerShell' }); CredentialRef = $id;
             LockKey = $hostId; StageRoot = 'C:\ProgramData\PASeasyInstall';
-            ConfigurationName = @('PASeasyInstall.Management', 'PAExec.Management', 'Microsoft.PowerShell')
+            ConfigurationName = @('Microsoft.PowerShell')
         }
         if ($entry.type -eq 'AD') { $targets[$id]['TransitionCredentialRef'] = ($id + '-domain') }
         if ($linux) {
@@ -513,7 +505,7 @@ function New-PASRuntimeInventory {
             Address = [string]$host.address;
             VaultAddress = [string]$Config.vault.address; VaultUser = [string]$Config.vault.adminUser;
             Domain = [string](Get-PASValue $Config.activeDirectory 'domain' ''); SecurityProfile = [string]$Config.security.profile;
-            ApplyHardening = $true; ValidateTLS = $true; Options = @{}
+            ApplyHardening = $false; ValidateTLS = $true; Options = @{}
         }
         $componentSettings.InstallerName = [string](Get-PASValue (Get-PASValue $Config 'options' @{}) 'installerName' '')
         $componentSettings.InstallerCompany = [string](Get-PASValue (Get-PASValue $Config 'options' @{}) 'installerCompany' '')
@@ -521,7 +513,7 @@ function New-PASRuntimeInventory {
         if (-not $linux) {
             $managementCredential = Get-PASHostCredential $Config $CredentialMap $hostId $id
             $componentSettings.ManagementUser = if ($managementCredential -is [pscredential]) { $managementCredential.UserName }else { [string]$host.user }
-            $componentSettings.ManagementEndpoint = 'PASeasyInstall.Management'
+            $componentSettings.ManagementEndpoint = 'Microsoft.PowerShell'
         }
         if (-not $SkipMediaHash -and $componentSettings.MediaZip -and (Test-Path -LiteralPath $componentSettings.MediaZip -PathType Leaf)) {
             $mediaPath = [IO.Path]::GetFullPath($componentSettings.MediaZip)
@@ -678,7 +670,7 @@ function New-PASDomainJoinWorkflow {
         Protocol = 'WinRM'
         Runtime = 'WindowsPowerShell'
         CredentialRef = $HostId
-        ConfigurationName = @('PASeasyInstall.Management', 'PAExec.Management', 'Microsoft.PowerShell')
+        ConfigurationName = @('Microsoft.PowerShell')
         LockKey = $HostId
         StageRoot = 'C:\ProgramData\PASeasyInstall'
     }
@@ -736,7 +728,7 @@ function Get-PASVaultMediaStatus {
         $mode = 'PrimaryAndDR'
     }
     $profile = New-PASProfile -Mode $mode -PrimaryIP ([string]$Configuration.vault.address) `
-        -ControllerIP ([string]$Configuration.controllerAddress) -MediaPath ([string]$Configuration.mediaRoot) `
+        -ControllerIP '' -MediaPath ([string]$Configuration.mediaRoot) `
         -MediaOverrides $Configuration.media -KeysFolder ([string](Get-PASValue $Configuration.vault 'keysFolder' ''))
     $profile = Resolve-PASMediaProfile -Profile $profile -ComponentPackages (Get-PASComponentPackagePaths $Configuration)
     return @(Find-PASMedia -Path $profile.MediaPath -Mode $mode -Overrides $profile.MediaOverrides)

@@ -42,7 +42,7 @@ case "$stage" in
     success 'Gateway server preflight successful';;
   Extract)
     command -v unzip >/dev/null || {
-        if command -v apt-get >/dev/null; then DEBIAN_FRONTEND=noninteractive apt-get -y -q install unzip; else dnf -y -q install unzip; fi
+        if command -v apt-get >/dev/null; then DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 -y -q install unzip; else dnf -y -q install unzip; fi
     }
     if [[ ! -e "$root/stage/Extract.json" ]]; then
         rm -rf "$payload"
@@ -61,8 +61,8 @@ case "$stage" in
         if [[ $tool = podman ]]; then
             dnf -y -q install podman
         else
-            DEBIAN_FRONTEND=noninteractive apt-get -q update
-            DEBIAN_FRONTEND=noninteractive apt-get -y -q install docker.io
+            DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 -q update
+            DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 -y -q install docker.io
         fi
     fi
     if [[ $tool = docker ]]; then systemctl enable --now docker; fi

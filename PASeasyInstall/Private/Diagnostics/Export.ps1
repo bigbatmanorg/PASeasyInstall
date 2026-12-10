@@ -151,7 +151,7 @@ function Test-PASDRReplication {
             SessionOption = (New-PSSessionOption @optionArgs)
             ErrorAction = 'Stop'
         }
-        try { $session = New-PSSession @sessionArgs -ConfigurationName 'PAExec.Management' }catch { $session = New-PSSession @sessionArgs }
+        $session = New-PSSession @sessionArgs -ConfigurationName 'Microsoft.PowerShell'
         $r = Invoke-Command -Session $session -ErrorAction Stop -ScriptBlock {
             $svc = Get-Service -Name 'CyberArk Vault Disaster Recovery', 'PADR' -ErrorAction SilentlyContinue | Select-Object -First 1
             if (-not $svc) {

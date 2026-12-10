@@ -236,23 +236,19 @@ Describe 'Vault explicit RDP policy (isolated registry/firewall mocks only)' {
         Should -Invoke New-ItemProperty -ParameterFilter { $LiteralPath -like '*SYSTEM*' } -Times 1
         $script:RdpRegistry['HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server'] | Should -Be 1
     }
-    It 'actual hardener recipe contains before native launch and restores deny on native failure' {
+    It 'actual hardener recipe runs only the vendor hardening, without an RDP policy, and fails without its log' {
+        # 3.0: no application-specific RDP policy (Docs/ARCHITECTURE-3.0.md); the vendor tool runs as shipped.
         $settings.InstallRoot = 'C:\SyntheticVault'
         $settings.AutomationRoot = 'C:\SyntheticAutomation'
         $settings.Hardening.Architecture = 'StandardVault'
-        Mock Test-Path { param($LiteralPath) return ($LiteralPath -like '*CAVaultHarden.exe' -or $LiteralPath -like 'HKLM:*') }
-        Mock Start-Process {
-            @($script:RdpRegistry.Values | Where-Object { $_ -ne 1 }).Count | Should -Be 0
-            $script:RdpRegistry.Count | Should -Be 2
-            # Simulate the vendor re-enabling registry RDP before failing/missing log.
-            foreach ($key in @($script:RdpRegistry.Keys)) { $script:RdpRegistry[$key] = 0 }
-            [pscustomobject]@{ExitCode = 9 }
-        }
+        $settings.Hardening.AllowRDP = $true
+        Mock Test-Path { param($LiteralPath) return ($LiteralPath -like '*CAVaultHarden.exe') }
+        Mock Start-Process { [pscustomobject]@{ExitCode = 9 } }
         { & ([scriptblock]::Create($hardenCode)) -Settings $settings } | Should -Throw '*no log*'
-        Should -Invoke Start-Process -Times 1
-        $script:RdpRegistry.Count | Should -Be 2
-        @($script:RdpRegistry.Values | Where-Object { $_ -ne 1 }).Count | Should -Be 0
-        Should -Invoke New-ItemProperty -ParameterFilter { $Value -eq 1 } -Times 4
+        Should -Invoke Start-Process -Times 1 -ParameterFilter { (@($ArgumentList) -join ' ') -eq 'StandardVault' }
+        Should -Invoke New-ItemProperty -Times 0
+        $script:RdpRegistry.Count | Should -Be 0
+        $hardenCode | Should -Not -Match 'AllowRDP'
     }
     It 'rejects broadened opt-in scope after activation' {
         $settings.Hardening.AllowRDP = $true

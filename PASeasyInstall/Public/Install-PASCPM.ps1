@@ -81,7 +81,8 @@ function Install-PASCPM {
         [securestring]$LabPassword,
 
         [ValidateSet('Secure', 'Lab')]
-        [string]$SecurityProfile = 'Secure',
+        [string]$SecurityProfile = 'Lab',
+        [switch]$Hardening,
 
         [hashtable]$Options = @{},
 
@@ -120,7 +121,8 @@ function Install-PASCPM {
         Credential = $Credential
         VaultAdminPassword = $VaultAdminPassword
         LabPassword = $LabPassword
-        SecurityProfile = $SecurityProfile
+        SecurityProfile = 'Lab'
+        Hardening = [bool]$Hardening
         Options = $componentOptions
         SecurityOverride = $securityOverride
         Wait = $Wait

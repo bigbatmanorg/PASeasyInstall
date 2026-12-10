@@ -148,13 +148,15 @@ Describe 'Credential requirements of a configuration' {
         $auth.Credentials['PSMDomainInstaller'].UserName | Should -Be 'LAB\Administrator'
         $auth.Secrets.Keys.Count | Should -Be 4
     }
-    It 'refuses the one-password shortcut outside the Lab profile' {
+    It 'accepts the one-password shortcut for a legacy Secure configuration too' {
+        # 3.0: every configuration is a lab configuration; one shared password is an explicit caller choice.
         $pw = ConvertTo-SecureString 'Example-Passw0rd!' -AsPlainText -Force
-        { & (Get-Module PASeasyInstall) { param(
-                    $c,
-                    $p
-                ) Resolve-PASInstallCredential $c @{} @{} $p } (New-Cfg -Profile Secure) $pw } |
-            Should -Throw '*Lab*'
+        $auth = & (Get-Module PASeasyInstall) { param(
+                $c,
+                $p
+            ) Resolve-PASInstallCredential $c @{} @{} $p } (New-Cfg -Profile Secure) $pw
+        $auth.Credentials['vault01'].UserName | Should -Be 'Administrator'
+        $auth.Secrets.Keys.Count | Should -BeGreaterThan 0
     }
 }
 
