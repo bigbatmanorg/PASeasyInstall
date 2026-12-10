@@ -11,7 +11,8 @@ Gateway and PTA in parallel lanes (75a583f8 found two faults, fixed; 5f903a2f su
 a new AD forest (fc555a3c); separate hosts with two PVWAs and two CPMs (cfcccedb); an existing Vault; injected
 faults (wrong password, unreachable server, killed controller, cut network, suspended VM, forced stop with the
 target lock kept), each stopped safely and was recovered with `Resume-PASRun`. Elevated test suite: 788 passed,
-0 failed. With `-Hardening` the Vault was hardened but could no longer be managed over WinRM (a16dd69a): open.
+0 failed. With `-Hardening` the Vault was hardened but could no longer be managed over WinRM (a16dd69a):
+open, see `OPEN-VAULT-HARDENING.md`.
 
 ## 2.0.19 (key generation removed), 2026-12-09: Vault and DR Vault with the operator's own keys
 

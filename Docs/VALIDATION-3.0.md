@@ -27,6 +27,15 @@ finished**: the vendor hardening completes, but the controller loses WinRM to th
 The failures of the non-elevated suite need rights a normal session lacks (SeRestorePrivilege for ACL owner
 tests, the CertEnroll key store); the elevated run passes all of them.
 
+Why the tests need elevation although the product does not: installing a lab needs no elevation on the
+controller. Every lab run above was started from a normal, non-elevated PowerShell; the controller only opens
+WinRM and SSH sessions and signs in on the servers with their own administrator or root account. Many tests,
+however, run the **server-side** code on the controller to check it without a lab: setting a file's owner to
+SYSTEM and protecting folders, the detached runner that starts work as a SYSTEM scheduled task, certificates in
+the machine store, and recipe checks that require an administrator. On a real run these execute on the target
+with its administrator account; in a test they need the same rights on the controller. Hence the suite is run
+elevated once per release gate (`AGENTS.md`); a non-elevated run cannot exercise those tests.
+
 ## Lab runs
 
 | Run | Scenario | Result |
@@ -91,8 +100,8 @@ operations); after restarting them the walk passed 46 checks up to and during th
   and the standard `Microsoft.PowerShell` endpoint refuses it. `Recover-Management.ps1` repairs listeners and the
   WinRM service, not this. 2.x avoided it with a restricted endpoint that runs as a virtual account
   (`Recipes/Vault/Tasks/Common/Register-ManagementEndpoint.ps1`, still in the tree), which 3.0 removed from active
-  plans. **Decision pending (owner):** bring that endpoint back for a Vault that is hardened, or leave
-  `-Hardening` unsupported for a new Vault in 3.0.
+  plans. **Owner's decision (2026-12-10):** 3.0 stays without a fix for now; `-Hardening` of a new Vault is not
+  supported until it is solved. Cause, 2.x leads and reproduction: `Docs/OPEN-VAULT-HARDENING.md`.
 
 ## Known limitations found
 

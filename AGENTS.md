@@ -2,6 +2,8 @@
 
 Read `HANDOFF.md` and `Docs/ARCHITECTURE-3.0.md` first. The current lab-first refactor is executable source for local qualification, not an already qualified release. Do not invent further security policy, static controller IP restrictions, custom endpoint requirements or new abstraction layers. Hardening is opt-in except for truly necessary vendor stages. Keep secrets protected and authenticated management; do not overwrite Vault keys or repeat uncertain installers. Fix the actual failing recipe or transport, retain proven vendor workarounds, and collect live evidence. Run all validation locally; no GitHub cloud CI, publishing or release workflows. The old core remains; complete migration only by replacing old mechanisms rather than adding parallel systems. Document actual test results and outstanding gaps.
 
+Open (2026-12-10, owner's decision: no fix in 3.0 for now): `-Hardening` of a new Vault loses WinRM to it after the vendor hardening. Read `Docs/OPEN-VAULT-HARDENING.md` (cause, the 2.x mechanism that solved it, reproduction) before working on hardening.
+
 # PASeasyInstall: contributor and coding-agent notes
 
 PASeasyInstall builds **CyberArk PAM self-hosted labs** (Vault, DR, PVWA, CPM, PSM, PSMP, HTML5 Gateway, PTA, AD) from one Windows
@@ -54,7 +56,8 @@ use is at your own risk. Read `Docs/DESIGN.md` first: it explains the layout and
 
 ```powershell
 .\Tools\Check-Source.ps1                      # parser, manifest, export list == Public folder (no remote operations)
-.\Tools\Invoke-CITests.ps1                    # Check-Source, then the Pester suite (run it elevated before a release)
+.\Tools\Invoke-CITests.ps1                    # Check-Source, then the Pester suite (run it elevated before a release:
+                                              # tests run server-side code locally; the product itself needs no elevation)
 Invoke-Pester -Path .\Tests                   # Pester 5; some tests are Windows-only
 .\Tools\Build-PortableRelease.ps1             # the Gallery package and the portable ZIP, under .\dist
 ```

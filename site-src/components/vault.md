@@ -43,6 +43,13 @@ The other servers of a lab are installed while this runs. Their registrations st
 finished. They do not wait for a [DR Vault](dr.md). With a DR Vault, the Primary also creates a small test safe
 (`create-test-safe`) once the DR Vault replicates, to prove the replication.
 
+!!! warning "3.0 preview1: vendor hardening of a new Vault does not finish"
+    In 3.0 preview1 a Vault is not hardened unless you ask for it (`-Hardening`), and the steps
+    `management-endpoint` and `hardening-services` are not run. With `-Hardening` the vendor hardening completes,
+    but afterwards the Vault refuses the controller's WinRM sign-in, so `harden-primary` ends Unknown and the
+    other servers are not registered. Install a new Vault without `-Hardening` until this is solved. The
+    section below describes the behaviour of 2.x.
+
 ## After the installation
 
 The hardened Vault server serves the Vault port 1858. Management connections are accepted only from the

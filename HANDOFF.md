@@ -5,7 +5,9 @@ This is a full source checkout derived from 5be061c, with an incremental lab-fir
 Qualification status (2026-12-10): the elevated test suite passes (788/0/0), and without hardening every lab
 scenario run passed (full lab with DR, AD, separate hosts and a second PVWA, existing Vault, injected faults).
 With `-Hardening` a new Vault cannot be finished: the vendor hardening takes away WinRM for the built-in
-Administrator, and the restricted endpoint 2.x used for that is no longer in the plans (decision pending).
+Administrator, and the restricted endpoint 2.x used for that is no longer in the plans. Owner's decision
+(2026-12-10): no fix in 3.0 for now, `-Hardening` of a new Vault is unsupported; details in
+`Docs/OPEN-VAULT-HARDENING.md`.
 Run ids, times, fixes and what is not verified: `Docs/VALIDATION-3.0.md`.
 
 ## Start here (Windows PowerShell 5.1 controller)
