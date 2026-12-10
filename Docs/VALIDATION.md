@@ -4,6 +4,14 @@ What was tested on real servers, newest first. Every run started from clean oper
 snapshots), with CyberArk PAM Self-Hosted media supplied locally; no CyberArk file is part of this repository.
 The run journals, lab check results and screenshots are kept by the owner outside the repository.
 
+## 3.0 preview1, 2026-12-10: full lab without hardening
+
+See `VALIDATION-3.0.md`: Vault only (602a3aef), then Vault + DR, PVWA with CPM, PSM, PSMP, HTML5 Gateway
+and PTA in parallel lanes. The first full run (75a583f8) found two faults (DR key relay during the Vault
+installer, the dpkg lock on a fresh Ubuntu), finished after `Resume-PASRun -RetryStep`; after the fixes a run
+on clean snapshots (5f903a2f) succeeded in one pass in 21.5 min, `Test-PASHealth` Healthy with DR replicating.
+Hardening, AD, separate hosts and fault injection were not run for 3.0.
+
 ## 2.0.19 (key generation removed), 2026-12-09: Vault and DR Vault with the operator's own keys
 
 Controller: the owner's Windows 11 workstation, `Install-PASVault -KeysFolder` from the command line, PAM
