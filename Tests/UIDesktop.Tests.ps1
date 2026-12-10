@@ -694,6 +694,23 @@ Describe 'Desktop screens' {
         Test-PageControl $page 'act-health' | Should -BeFalse
         (Get-TestPage $state 'lab').Text | Should -Match 'Choose the lab components'
     }
+    It 'offers to continue, not to run the step again, when the result of a step is unclear' {
+        # Lab run 5a508807: lost connectivity made install Unknown after the installer had finished.
+        $state = New-PASUIState
+        $state.Run = [pscustomobject]@{
+            RunId = ('b' * 32); Name = 'lab'; Status = 'Unknown'; Message = 'Unknown: install'
+            Components = @([pscustomobject]@{ Id = 'psmp01'; Type = 'PSMP'; Status = 'Unknown'; Message = '' })
+            Events = @([pscustomobject]@{ TimestampUtc = '2026-12-10T20:21:54Z'; Component = 'psmp01'; Stage = 'install'; Event = 'TaskUnknown'; Level = 'Error'; Status = 'Unknown'; Message = 'PAExecUnknown: completed check task cleanup is unconfirmed' })
+        }
+        $page = Get-TestPage $state 'run'
+        $page.Text | Should -Match 'does not run the step again'
+        $resume = Find-PASUIControl $page.Panel 'act-resume'
+        $retry = Find-PASUIControl $page.Panel 'act-retry'
+        $resume | Should -Not -BeNullOrEmpty
+        $retry | Should -Not -BeNullOrEmpty
+        [object]::ReferenceEquals($resume.Style, $script:window.Resources['Primary']) | Should -BeTrue
+        [object]::ReferenceEquals($retry.Style, $script:window.Resources['Primary']) | Should -BeFalse
+    }
     It 'shows a check box and "Change..." for every part of the media, and the keys folder box' {
         $state = New-PASUIState
         $null = Add-PASUIMediaSource -State $state -Paths @($media)

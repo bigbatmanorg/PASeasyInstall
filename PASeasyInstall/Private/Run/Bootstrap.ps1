@@ -200,7 +200,7 @@ function Invoke-PASSshBootstrap {
     if ($pub -notmatch '^ssh-ed25519 [A-Za-z0-9+/=]+ [A-Za-z0-9@._-]+$') { throw 'Unexpected controller public key format' }
     $cmd = "umask 077; mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys && (grep -qxF '$pub' ~/.ssh/authorized_keys || echo '$pub' >> ~/.ssh/authorized_keys)"
     $r = Invoke-PASSshWithPassword -Credential $Credential -Arguments ($base + @(($user + '@' + $addr), $cmd))
-    if ($r.ExitCode -ne 0) { throw "Password sign-in to $user@$addr failed (the server may refuse password logins for $user). Authorise this key for $user on the server instead: $pub" }
+    if ($r.ExitCode -ne 0) { throw "Password sign-in to $user@$addr failed: the password is wrong, or the server refuses password logins for $user. Correct the password, or authorise this key for $user on the server: $pub" }
     $probe = Invoke-PASNativeQuiet 'ssh.exe' (@('-i', $key, '-o', 'BatchMode=yes', '-o', 'IdentitiesOnly=yes') + $base + @(($user + '@' + $addr), 'true'))
     if ($probe.ExitCode -ne 0) { throw "The controller key was added for $user@$addr but key sign-in still fails: $($probe.Output)" }
     Assert-PASSshRoot $key $base $user $addr

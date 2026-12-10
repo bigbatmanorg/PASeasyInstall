@@ -110,6 +110,7 @@ What happens on resume:
 - steps that finished are verified again, not repeated;
 - a step that was still running on a server is picked up where it is, never started a second time;
 - a step that ended Failed or Unknown is NOT repeated on its own. Look at the server and at Get-PASRunEvent -Failed, correct the cause, then name the step with -RetryStep;
+- for an Unknown step, first resume without -RetryStep: the recorded attempt is checked on the server and only its checks are repeated. Name it with -RetryStep only when you know it did not complete;
 - or leave the servers that failed out with -LeaveOut: the run then finishes without them.
 
 The command checks the run and asks for confirmation. Only then it asks for the server accounts and passwords of the run's configuration that -CredentialMap, -SecretMap or -LabPassword do not supply (passwords are never stored, so they are needed again). With -WhatIf nothing is asked.

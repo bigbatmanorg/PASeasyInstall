@@ -247,10 +247,19 @@ function Invoke-PASSSHWindowsFileCapture {
         Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
+function Get-PASSshExecutable {
+    param([ValidateSet('ssh', 'scp')][string]$Name = 'ssh')
+    # The first ssh or scp on PATH, as cmd.exe finds it for the SSH sign-in steps. Several may be installed
+    # (Git for Windows and Windows OpenSSH): Get-Command then returns all of them.
+    $found = @(Get-Command $Name -CommandType Application -ErrorAction SilentlyContinue) | Select-Object -First 1
+    if (-not $found) {
+        throw "$Name executable missing: install the OpenSSH client (Windows optional feature) on this computer"
+    }
+    return [string]$found.Source
+}
 function Invoke-PASRawSSH {
     param([hashtable]$Target, [string]$RemoteCommand, [byte[]]$InputBytes)
-    $exe = Get-Command ssh -CommandType Application -ErrorAction SilentlyContinue
-    if (-not $exe) { throw 'ssh executable missing' }
+    $exe = [pscustomobject]@{ Source = (Get-PASSshExecutable) }
     $sshArgs = Get-PASSSHBaseArguments $Target
     $controlBytes = $null
     if ((Test-PASWindows) -and -not $InputBytes -and $Target.Runtime -eq 'Bash') {
@@ -315,7 +324,7 @@ function Test-PASSCPExplicitLegacyMode {
     # Hardened PSMP disables the SFTP subsystem. New OpenSSH clients need -O;
     # older clients already use legacy SCP and do not advertise that switch.
     if (-not(Get-Variable -Name PSScpLegacySupported -Scope Script -ErrorAction SilentlyContinue)) {
-        $exe = Get-Command scp -CommandType Application -ErrorAction Stop
+        $exe = [pscustomobject]@{ Source = (Get-PASSshExecutable scp) }
         if (Test-PASWindows) {
             $probe = Invoke-PASSSHWindowsFileCapture $exe.Source @() 15
             $usage = [string]$probe.Output
@@ -341,7 +350,7 @@ function Copy-PASRawSSH {
     if ($Download) { $scpArgs += @(($remote + $Source), $Destination) }
     else { $scpArgs += @($Source, ($remote + $Destination)) }
     if (Test-PASWindows) {
-        $exe = Get-Command scp -CommandType Application -ErrorAction Stop
+        $exe = [pscustomobject]@{ Source = (Get-PASSshExecutable scp) }
         $result = Invoke-PASSSHWindowsFileCapture $exe.Source $scpArgs ([int](Get-PASValue $Target 'TransferTimeoutSeconds' 3600))
         if ($result.ExitCode -ne 0) { throw "SCP failed ($($result.ExitCode)): $(Limit-PASText $result.Output 1000)" }
     } else {

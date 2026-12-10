@@ -291,7 +291,7 @@ Describe 'Private inherited SYSTEM vendor descendants preserve safe resume' {
         Expand-PASeasyVaultMedia $settings 'PACLI' | Should -BeFalse
         # Restrict only the test's path enumeration to this fixture; actual NTFS admission is unmocked.
         Mock Get-PASeasyVaultWorkspacePaths { @($settings.PackagesRoot, $settings.AutomationRoot, $settings.KeysDir) }
-        Write-PASeasyVaultOwnedFile (Join-Path $settings.AutomationRoot 'management-policy.json') ([Text.Encoding]::UTF8.GetBytes('{"schemaVersion":1,"Role":"Primary"}')) -CreateNew
+        Write-PASeasyVaultOwnedFile (Join-Path $settings.AutomationRoot 'management-policy.json') ([Text.Encoding]::UTF8.GetBytes('{"schemaVersion":2,"Role":"Primary","Listeners":[]}')) -CreateNew
         Protect-PASeasyVaultWorkspace $settings -ValidateOnly
         (& (Join-Path $common 'Verify-Paths.ps1') -Settings $settings).Passed | Should -BeTrue
         Protect-PASeasyVaultWorkspace $settings

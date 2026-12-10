@@ -1525,18 +1525,32 @@ function Show-PASUIRunStatus {
             # With a failed step the text of the box says this already.
             $inner += New-PASUIText 'Steps that are finished are not repeated.' -Brush 'TextSoft' -Margin '0,10,0,10'
         }
+        # Only results that are unclear (Unknown): continuing checks on the server what happened and does not
+        # run the step again, so it is the main button; running the step again may repeat an installer that
+        # finished (lab run 5a508807).
+        $unclear = ($failures.Count -and -not @($failures | Where-Object { $_.Status -eq 'Failed' }).Count)
+        if ($unclear) {
+            $text = 'The result is unclear. Continue the installation: it checks on the server what happened and does not run the step again. Try the step again only when you know it did not complete.'
+        }
+        $retryKind = 'Primary'
+        if ($unclear) {
+            $retryKind = 'Btn'
+        }
         $actions = @()
+        if ($unclear) {
+            $actions += New-PASUIButton 'act-resume' 'Continue the installation' 'Primary' -Margin '0,0,10,6'
+        }
         if ($failures.Count -gt 1) {
-            $actions += New-PASUIButton 'act-retry' 'Try the failed steps again' 'Primary' -Margin '0,0,10,6'
+            $actions += New-PASUIButton 'act-retry' 'Try the failed steps again' $retryKind -Margin '0,0,10,6'
         } elseif ($failures.Count) {
-            $actions += New-PASUIButton 'act-retry' 'Try this step again' 'Primary' -Margin '0,0,10,6'
+            $actions += New-PASUIButton 'act-retry' 'Try this step again' $retryKind -Margin '0,0,10,6'
         }
         if ($leave.Count) {
             $actions += New-PASUIButton 'act-leaveout' ('Finish without ' + ($leave -join ', ')) 'Btn' -Margin '0,0,10,6'
         }
         # A step that failed is not repeated on its own: continuing without it would only stop there again.
         # Continuing helps when nothing failed (an interrupted run) or a step's result is unclear (Unknown).
-        if (-not @($failures | Where-Object { $_.Status -eq 'Failed' }).Count) {
+        if (-not $failures.Count) {
             $actions += New-PASUIButton 'act-resume' 'Continue the installation' 'Btn' -Margin '0,0,10,6'
         }
         $actions += New-PASUIButton 'act-diag' 'Save the logs as a ZIP' 'Btn' -Margin '0,0,10,6'

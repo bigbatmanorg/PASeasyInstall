@@ -1361,3 +1361,22 @@ function Stop-PASDeployment {
         Locks = $locks
     }
 }
+
+function Get-PASResumeHint {
+    # What Wait-PASRun tells the operator after a run stopped. A Failed step is named, so the hint can be
+    # copied as it is once the cause is corrected. A step whose outcome is Unknown is not named: a plain
+    # resume reconciles the recorded attempt on the server and repeats only its checks, while -RetryStep
+    # would run the action again (an installer that may have finished). Lab run 5a508807: the installer had
+    # succeeded and only the cleanup of its check was unconfirmed.
+    param([Parameter(Mandatory)]$Run)
+    $id = [string]$Run.RunId
+    $resume = "Resume-PASRun -RunId $id"
+    $stopped = @($Run.Events | Where-Object { [string]$_.Status -in @('Failed', 'Unknown') -and [string]$_.Stage }) | Select-Object -Last 1
+    if ($stopped -and [string]$stopped.Status -eq 'Unknown') {
+        return "The outcome of $($stopped.Component):$($stopped.Stage) is not known. Continue with: $resume (it checks what happened on the server and does not run the step again). Use -RetryStep $($stopped.Component):$($stopped.Stage) only after you checked the server and know that the step did not complete."
+    }
+    if ($stopped) {
+        $resume += " -RetryStep $($stopped.Component):$($stopped.Stage)"
+    }
+    return "Look at the failed step (Get-PASRunEvent -RunId $id -Failed), correct the cause, then continue with: $resume"
+}
