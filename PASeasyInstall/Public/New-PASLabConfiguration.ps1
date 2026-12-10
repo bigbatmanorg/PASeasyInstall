@@ -98,7 +98,7 @@ function New-PASLabConfiguration {
     .EXAMPLE
     $media = Get-PASMediaSelection -Inventory (Get-PASMediaInventory -Path D:\CyberArkMedia)
     $cfg = New-PASLabConfiguration -Environment MyLab -VaultMode PrimaryDR -PrimaryAddress 192.0.2.11 -DRAddress 192.0.2.12 `
-        -ControllerAddress 192.0.2.10 -Media $media -KeysFolder D:\VaultKeys -SecurityProfile Lab `
+        -Media $media -KeysFolder D:\VaultKeys -SecurityProfile Lab `
         -Instances @(@{ Type = 'PVWA'; Name = 'PVWA01'; Address = '192.0.2.21' }, @{ Type = 'CPM'; Name = 'CPM01'; Address = '192.0.2.21' })
     Export-PASLabConfiguration -Configuration $cfg -Path .\MyLab.json
 

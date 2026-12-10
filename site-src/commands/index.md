@@ -15,7 +15,7 @@ Get-Help about_PASeasyInstall          # an overview
 ```powershell
 $media = Get-PASMediaInventory -Path D:\CyberArk, D:\Licenses | Get-PASMediaSelection
 $cfg = New-PASLabConfiguration -Environment MyLab -VaultMode Primary -PrimaryAddress 192.0.2.11 `
-    -ControllerAddress 192.0.2.10 -Media $media -KeysFolder D:\VaultKeys -SecurityProfile Lab `
+    -Media $media -KeysFolder D:\VaultKeys -SecurityProfile Lab `
     -Instances @(@{ Type = 'PVWA'; Name = 'PVWA01'; Address = '192.0.2.21' },
                  @{ Type = 'CPM';  Name = 'CPM01';  Address = '192.0.2.21' })
 Export-PASLabConfiguration -Configuration $cfg -Path .\MyLab.json

@@ -7,7 +7,7 @@ never contains a password.
 ```powershell
 $media = Get-PASMediaInventory -Path D:\CyberArk | Get-PASMediaSelection
 $cfg = New-PASLabConfiguration -Environment MyLab -VaultMode Primary -PrimaryAddress 192.0.2.11 `
-    -ControllerAddress 192.0.2.10 -Media $media -KeysFolder D:\VaultKeys -SecurityProfile Lab `
+    -Media $media -KeysFolder D:\VaultKeys `
     -Instances @(@{ Type = 'PVWA'; Name = 'PVWA01'; Address = '192.0.2.21' })
 Test-PASLabConfiguration -Configuration $cfg -CheckMedia | Format-List Valid, Issues, Warnings
 Export-PASLabConfiguration -Configuration $cfg -Path .\MyLab.json
@@ -56,6 +56,7 @@ The only thing this command may write is a copy of an installer that you selecte
 | `-DomainUsername` | Account name without the domain, default Administrator. DomainMode New: the local administrator of the new domain controller, who becomes the administrator of the domain. DomainMode Existing: a domain account that may join computers. |
 | `-InstallerName` | User name the CyberArk installers record ("who installs"). Default: what the vendor files contain ("Windows User"; "CyberArk Vault Image" for the Vault). Letters, digits, spaces and simple punctuation. |
 | `-InstallerCompany` | Company name the CyberArk installers record. Default: what the vendor files contain ("My Company"; "CyberArk" for the Vault). |
+| `-Hardening` | Explicitly execute vendor hardening. Default is functional lab installation without hardening. |
 | `-SkipHardening` | Installs and registers the components but does not run the vendor hardening on any server: not on the Vault, not on PVWA, CPM, PSM or PSMP, and no hardening GPOs in a new domain. For tests that need servers without the security settings. Only with -SecurityProfile Lab. |
 | `-KeysFolder` | The folder with your Vault keys: server.key, recpub.key, rndbase.dat (operator keys) and recprv.key (master key), or a folder with operator and master subfolders. Required when the lab has a new Vault (VaultMode Primary or PrimaryDR); the DR Vault gets the same keys. PASeasyInstall does not generate keys. |
 | `-DataRoot` | Data folder of this controller (media cache, SSH keys). Default: %LOCALAPPDATA%\PASeasyInstall. |
@@ -63,7 +64,7 @@ The only thing this command may write is a copy of an installer that you selecte
 ```powershell
 $media = Get-PASMediaSelection -Inventory (Get-PASMediaInventory -Path D:\CyberArkMedia)
 $cfg = New-PASLabConfiguration -Environment MyLab -VaultMode PrimaryDR -PrimaryAddress 192.0.2.11 -DRAddress 192.0.2.12 `
-    -ControllerAddress 192.0.2.10 -Media $media -KeysFolder D:\VaultKeys -SecurityProfile Lab `
+    -Media $media -KeysFolder D:\VaultKeys -SecurityProfile Lab `
     -Instances @(@{ Type = 'PVWA'; Name = 'PVWA01'; Address = '192.0.2.21' }, @{ Type = 'CPM'; Name = 'CPM01'; Address = '192.0.2.21' })
 Export-PASLabConfiguration -Configuration $cfg -Path .\MyLab.json
 ```

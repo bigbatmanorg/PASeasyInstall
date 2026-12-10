@@ -12,7 +12,7 @@ There is no command of its own. PTA is part of a lab:
 
 ```powershell
 $cfg = New-PASLabConfiguration -Environment MyLab -VaultMode Primary -PrimaryAddress 192.0.2.11 `
-    -ControllerAddress 192.0.2.10 -Media $media -KeysFolder D:\VaultKeys -SecurityProfile Lab -AcceptEula `
+    -Media $media -KeysFolder D:\VaultKeys -SecurityProfile Lab -AcceptEula `
     -Instances @(@{ Type = 'PVWA'; Name = 'PVWA01'; Address = '192.0.2.21' },
                  @{ Type = 'PTA';  Name = 'pta01';  Address = '192.0.2.51'; VaultTimezone = 'Europe/Berlin' })
 ```

@@ -131,7 +131,7 @@ $media = Get-PASMediaInventory -Path D:\CyberArk, D:\Licenses | Get-PASMediaSele
 
 # 2. Describe the lab. Nothing is contacted.
 $cfg = New-PASLabConfiguration -Environment MyLab -VaultMode PrimaryDR `
-    -PrimaryAddress 192.0.2.11 -DRAddress 192.0.2.12 -ControllerAddress 192.0.2.10 -KeysFolder D:\VaultKeys `
+    -PrimaryAddress 192.0.2.11 -DRAddress 192.0.2.12 -KeysFolder D:\VaultKeys `
     -Instances @(@{ Type = 'PVWA'; Name = 'PVWA01'; Address = '192.0.2.21' },
                  @{ Type = 'CPM';  Name = 'CPM01';  Address = '192.0.2.21' },   # same address: same server
                  @{ Type = 'PSM';  Name = 'PSM01';  Address = '192.0.2.31' },

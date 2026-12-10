@@ -160,7 +160,7 @@ repeated. A server that cannot be installed now, such as a PTA server, can be le
 ```powershell
 $media = Get-PASMediaInventory -Path D:\CyberArkMedia, D:\Licenses | Get-PASMediaSelection
 $cfg = New-PASLabConfiguration -Environment PamLab -VaultMode Primary `
-        -PrimaryAddress 192.0.2.11 -ControllerAddress 192.0.2.10 -KeysFolder D:\VaultKeys `
+        -PrimaryAddress 192.0.2.11 -KeysFolder D:\VaultKeys `
         -Instances @(@{ Type = 'PVWA'; Name = 'PVWA01'; Address = '192.0.2.21' },
                      @{ Type = 'CPM';  Name = 'CPM01';  Address = '192.0.2.21' },
                      @{ Type = 'PSM';  Name = 'PSM01';  Address = '192.0.2.31' },

@@ -2,9 +2,11 @@
 
 This is a full source checkout derived from 5be061c, with an incremental lab-first refactor already applied. It is not a verified release or a completed replacement of the entire engine. Do not present it as such. Start with the actual code and run it; avoid redesigning the whole installer again before qualifying the first scenario.
 
-Qualification status (2026-12-10): steps 1–2 and the functional part of 4–6 were run without hardening; the
-results, run ids, times and the source fixes they caused are in `Docs/VALIDATION-3.0.md`, with what is still
-not verified (elevated test run, hardening, AD, separate hosts, existing Vault, fault injection).
+Qualification status (2026-12-10): the elevated test suite passes (788/0/0), and without hardening every lab
+scenario run passed (full lab with DR, AD, separate hosts and a second PVWA, existing Vault, injected faults).
+With `-Hardening` a new Vault cannot be finished: the vendor hardening takes away WinRM for the built-in
+Administrator, and the restricted endpoint 2.x used for that is no longer in the plans (decision pending).
+Run ids, times, fixes and what is not verified: `Docs/VALIDATION-3.0.md`.
 
 ## Start here (Windows PowerShell 5.1 controller)
 

@@ -13,7 +13,7 @@ There is no command of its own. The gateway is part of a lab:
 
 ```powershell
 $cfg = New-PASLabConfiguration -Environment MyLab -VaultMode Primary -PrimaryAddress 192.0.2.11 `
-    -ControllerAddress 192.0.2.10 -Media $media -KeysFolder D:\VaultKeys -SecurityProfile Lab -AcceptEula `
+    -Media $media -KeysFolder D:\VaultKeys -SecurityProfile Lab -AcceptEula `
     -Instances @(@{ Type = 'PVWA';    Name = 'PVWA01'; Address = '192.0.2.21' },
                  @{ Type = 'PSM';     Name = 'PSM01';  Address = '192.0.2.31' },
                  @{ Type = 'PSMP';    Name = 'psmp01'; Address = '192.0.2.41' },

@@ -8,7 +8,7 @@ PASeasyInstall refuses that.
 
 ```powershell
 $cfg = New-PASLabConfiguration -Environment MyLab -VaultMode Primary -PrimaryAddress 192.0.2.11 `
-    -ControllerAddress 192.0.2.10 -Media $media -KeysFolder D:\VaultKeys -SecurityProfile Lab `
+    -Media $media -KeysFolder D:\VaultKeys -SecurityProfile Lab `
     -DomainMode New -DomainName pam.lab -DomainControllerAddress 192.0.2.5 `
     -Instances @(@{ Type = 'PVWA'; Name = 'PVWA01'; Address = '192.0.2.21' },
                  @{ Type = 'CPM';  Name = 'CPM01';  Address = '192.0.2.21' },

@@ -69,7 +69,7 @@ Unattended start with everything supplied.
 
 Installs a CyberArk Primary Vault, or a Primary and DR Vault pair, on servers you provide.
 
-Installs and hardens the Primary Vault on -ComputerName. With -DRComputerName a DR Vault is installed on a second server in the same run and replication is verified. A DR Vault can only be installed together with a new Primary Vault: adding DR to a Vault that already exists is not supported.
+Installs the Primary Vault on -ComputerName. Vendor hardening is optional (-Hardening). With -DRComputerName a DR Vault is installed on a second server in the same run and replication is verified. A DR Vault can only be installed together with a new Primary Vault: adding DR to a Vault that already exists is not supported.
 
 The installer media (Vault server, PACLI, for DR the Disaster Recovery package, license, VC++ runtimes) is looked up in -MediaPath by file name. Get-PASMediaInventory shows what is recognised there. The Vault is installed with your own Vault keys from -KeysFolder; PASeasyInstall does not generate keys.
 
@@ -85,12 +85,12 @@ Passwords are kept in memory only. They are never written to a file, a log or a 
 | `-ControllerAddress` | Legacy compatibility parameter; no workstation IP is required or enforced. |
 | `-Name` | Name of the environment (letters, digits, dot, dash, underscore). Runs are listed under it. Default: MyPAM. |
 | `-Credential` | Local administrator of the Primary Vault server. Asked for when missing. The default account name is Administrator; to use another account pass it here. |
-| `-DRCredential` | Local administrator of the DR server. The account name must be the same as on the Primary; the password may differ. Asked for when missing. |
+| `-DRCredential` | Local administrator of the DR server. Asked for when missing. |
 | `-VaultAdminPassword` | Password to set for the Vault user Administrator. Printable ASCII without double quotes. |
 | `-MasterPassword` | Password to set for the Vault user Master. Printable ASCII without double quotes. |
 | `-DRPassword` | Password to set for the Vault DR user. Only with -DRComputerName. |
 | `-LabPassword` | One password for every server account and every Vault password. Only with -SecurityProfile Lab. |
-| `-SecurityProfile` | Secure (default): WinRM over HTTPS with a trusted certificate, no RDP to the hardened Vault. Lab: accepts self-signed WinRM certificates and keeps RDP from the controller to the Vault open. Every lab deviation is listed as a warning. Only the Lab profile was tested; Secure is not qualified. |
+| `-SecurityProfile` | Legacy compatibility parameter. Lab-first behavior is used. Use authenticated WinRM on an isolated lab network. |
 | `-LicenseFile` | Vault license (.xml). Default: the license found in -MediaPath. |
 | `-KeysFolder` | The folder with your Vault keys (required): server.key, recpub.key and rndbase.dat (operator keys) and recprv.key (master key), or a folder with operator and master subfolders. The same keys go to the DR Vault. They are uploaded to C:\Keys on the Vault server and admitted there only when their SHA-256 matches the files chosen here. |
 | `-RecoveryPublicKey` | No longer used: a recpub.key alone never reached the Vault. Use -KeysFolder for your own keys. |

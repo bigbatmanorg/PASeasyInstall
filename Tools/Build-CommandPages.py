@@ -130,7 +130,7 @@ never contains a password.
 ```powershell
 $media = Get-PASMediaInventory -Path D:\\CyberArk | Get-PASMediaSelection
 $cfg = New-PASLabConfiguration -Environment MyLab -VaultMode Primary -PrimaryAddress 192.0.2.11 `
-    -ControllerAddress 192.0.2.10 -Media $media -SecurityProfile Lab `
+    -Media $media -KeysFolder D:\\VaultKeys `
     -Instances @(@{ Type = 'PVWA'; Name = 'PVWA01'; Address = '192.0.2.21' })
 Test-PASLabConfiguration -Configuration $cfg -CheckMedia | Format-List Valid, Issues, Warnings
 Export-PASLabConfiguration -Configuration $cfg -Path .\\MyLab.json
