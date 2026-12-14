@@ -227,7 +227,7 @@ function Invoke-PASComponentInstall {
         ExistingVaultAddress = $VaultAddress.Trim()
         Instances = @($instance)
         Media = @{ $Type = (Select-PASComponentMedia -Type $Type -MediaPath $MediaPath) }
-        SecurityProfile = 'Lab'
+        SecurityProfile = $SecurityProfile
         Hardening = [bool]$Hardening
         AcceptEula = [bool]$AcceptEula
     }

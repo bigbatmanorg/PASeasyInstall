@@ -1136,6 +1136,29 @@ function Get-PASUIRunProgress {
     }
 }
 
+function Get-PASUIRunCatalog {
+    # The step lists a run is counted against: those with the hardening steps when the run applies the vendor
+    # hardening (property Hardening of its snapshot), the plain ones otherwise. The run decides, not the form:
+    # the open installation may be another one than the lab on the form.
+    param($Snapshot, [hashtable]$Catalog = @{}, [hashtable]$HardenedCatalog = @{})
+    if ($Snapshot -and $Snapshot.PSObject.Properties['Hardening'] -and [bool]$Snapshot.Hardening -and $HardenedCatalog -and $HardenedCatalog.Count) {
+        return $HardenedCatalog
+    }
+    return $Catalog
+}
+
+function Test-PASUIPlanHardened {
+    # Does the lab that would be installed apply the vendor hardening? The planned configuration decides when
+    # there is one: it is what Install-PASLab gets. The check box on the form can have been changed after it.
+    param([hashtable]$State)
+    $configuration = $State['Configuration']
+    if ($configuration -is [System.Collections.IDictionary] -and $configuration['execution'] -is [System.Collections.IDictionary] -and
+        $configuration['execution'].Contains('hardening')) {
+        return [bool]$configuration['execution']['hardening']
+    }
+    return [bool]$State.Hardening
+}
+
 function Get-PASUIRunLeftOut {
     # The ids of the components a run left out (Resume-PASRun -LeaveOut).
     param($Snapshot)

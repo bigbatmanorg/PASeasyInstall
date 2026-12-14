@@ -22,12 +22,15 @@
 #                                -> run id
 #   Get-PASRun                   -RunId [-Tail]
 #                                -> RunId, Name, Status, CurrentComponent, Message, LastStep, ErrorEvents, RunDirectory, LeftOut,
+#                                   Hardening (does this run apply the vendor hardening: its steps are then those of
+#                                   Get-PASStageCatalog -Hardening),
 #                                   Components (Id, Type, Status, Message),
 #                                   Events (TimestampUtc, Component, Stage, Event, Level, Status, Message)
 #                                Run status: Launching, Running, Succeeded, Failed, LaunchFailed, Unknown,
 #                                Interrupted, Blocked, Abandoned.
 #   Get-PASRunEvent              -RunId [-Tail]
-#   Get-PASStageCatalog          -Component Vault|DR|PVWA|CPM|PSM|PSMP|HTML5GW|PTA|AD|DomainJoin -> objects: Component, Stage, Order
+#   Get-PASStageCatalog          -Component Vault|DR|PVWA|CPM|PSM|PSMP|HTML5GW|PTA|AD|DomainJoin [-Hardening]
+#                                -> objects: Component, Stage, Order
 #   Resume-PASRun                -RunId [-RetryStep] [-LeaveOut] [-CredentialMap] [-SecretMap]
 #   Stop-PASRun                  -RunId -Force
 #   Export-PASDiagnostics        -RunId -Path [-Force]
@@ -55,7 +58,7 @@ $script:PASUIBackendContract = [ordered]@{
     'Install-PASLab' = @('Configuration', 'CredentialMap', 'SecretMap')
     'Get-PASRun' = @('RunId', 'Tail')
     'Get-PASRunEvent' = @('RunId', 'Tail')
-    'Get-PASStageCatalog' = @('Component')
+    'Get-PASStageCatalog' = @('Component', 'Hardening')
     'Resume-PASRun' = @('RunId', 'RetryStep', 'LeaveOut', 'CredentialMap', 'SecretMap')
     'Stop-PASRun' = @('RunId', 'Force')
     'Export-PASDiagnostics' = @('RunId', 'Path', 'Force')

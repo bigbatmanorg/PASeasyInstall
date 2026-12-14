@@ -276,6 +276,13 @@ function Test-PASConfiguration {
         $executionMode = [string](Get-PASValue $execution 'mode' 'Sequential')
         if ($executionMode -notin @('Sequential', 'Parallel')) { $issues.Add('execution.mode must be Sequential or Parallel') }
     }
+    # Docs/OPEN-VAULT-HARDENING.md (owner's decision 2026-12-10): the vendor hardening of a new Vault takes WinRM
+    # away from the built-in Administrator, so the run cannot finish its Vault. A warning, not a refusal: the
+    # combination has to stay runnable for the work on that problem.
+    $hardensNewVault = [bool](Get-PASValue $c.security.overrides 'Vault.ApplyHardening' $false)
+    if ($hardensNewVault -and @($c.components | Where-Object { $_ -and [string]$_.type -eq 'Vault' }).Count) {
+        $warnings.Add('Vendor hardening of a new Vault is not supported in this version: after the hardening the controller can no longer manage the Vault server, and the installation stops at the step harden-primary. Install the Vault without hardening (no -Hardening; window: Advanced, "Apply the vendor hardening" off).')
+    }
 
     if ($c.activeDirectory.mode -notin @('None', 'Create', 'Existing')) { $issues.Add('activeDirectory.mode must be None, Create or Existing') }
     if ($c.activeDirectory.mode -eq 'Existing' -and @($c.activeDirectory.join).Count) {

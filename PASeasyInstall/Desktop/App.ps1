@@ -940,7 +940,13 @@ function Start-PASUIServerCheckPart {
     if ($Phase -eq 'signin') {
         $credentials = $S.CheckAccounts.Credentials
     }
-    Start-PASUITask -ArgumentList @($S.Configuration, $credentials) -ScriptBlock {
+    # The check only reads. A check that never answers must not leave the form locked for good: looking
+    # whether the servers answer gets 5 minutes, signing in to each of them 15.
+    $limit = 300
+    if ($Phase -eq 'signin') {
+        $limit = 900
+    }
+    Start-PASUITask -TimeoutSeconds $limit -ArgumentList @($S.Configuration, $credentials) -ScriptBlock {
         param($Configuration, [hashtable]$CredentialMap)
         if ($CredentialMap) {
             Test-PASPreflight -Configuration $Configuration -CredentialMap $CredentialMap
@@ -1052,7 +1058,7 @@ function Open-PASUIRun {
     }
     $S.RunId = $RunId
     $S.Opening = $true
-    Start-PASUITask -ArgumentList @($RunId) -ScriptBlock {
+    Start-PASUITask -TimeoutSeconds 60 -ArgumentList @($RunId) -ScriptBlock {
         param([string]$RunId)
         Get-PASRun -RunId $RunId -Tail 1000
     } -OnCompleted {
@@ -1092,7 +1098,8 @@ function Update-PASUIRun {
         return
     }
     $S.Polling = $true
-    Start-PASUITask -ArgumentList @([string]$S.RunId) -ScriptBlock {
+    # Reading the files of a run takes a moment. One read that hangs is given up, so that the next one starts.
+    Start-PASUITask -TimeoutSeconds 60 -ArgumentList @([string]$S.RunId) -ScriptBlock {
         param([string]$RunId)
         Get-PASRun -RunId $RunId -Tail 1000
     } -OnCompleted {
@@ -1471,7 +1478,7 @@ function Invoke-PASUIClick {
             $null = Get-PASUIFormAccounts
             $count = @(Get-PASUIServerSlots $S).Count
             $what = "This installs CyberArk on $count server(s) and applies the vendor hardening. It cannot be undone from here."
-            if (-not $S.Hardening) {
+            if (-not (Test-PASUIPlanHardened $S)) {
                 $what = "This installs CyberArk on $count server(s). The servers will NOT be hardened (Advanced: Apply the vendor hardening). It cannot be undone from here."
             }
             Show-PASUIConfirm 'Install the lab?' $what 'Install' { Start-PASUIInstall }
@@ -1499,7 +1506,7 @@ function Invoke-PASUIClick {
             return
         }
         '^act-leaveout$' {
-            $progress = Get-PASUIRunProgress -Snapshot $S.Run -Catalog $(if ($S.Hardening) { $HardenedCatalog } else { $Catalog }) -PlanItems $S.RunPlan
+            $progress = Get-PASUIRunProgress -Snapshot $S.Run -Catalog (Get-PASUIRunCatalog $S.Run $Catalog $HardenedCatalog) -PlanItems $S.RunPlan
             $S.LeaveOut = @(Get-PASUILeaveOutCandidates $S.Run $progress)
             if (-not $S.LeaveOut.Count) {
                 return

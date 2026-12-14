@@ -130,10 +130,27 @@ function Get-PASRunComponents {
     }
 }
 
+function Test-PASRunHardening {
+    # $true when the frozen configuration of a run applies the vendor hardening to any of its components.
+    # A run without a readable configuration counts as not hardened.
+    param([Parameter(Mandatory)][string]$RunDirectory)
+    $path = Join-Path $RunDirectory 'config.json'
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        return $false
+    }
+    try {
+        $config = Read-PASConfiguration -Path $path
+    } catch {
+        return $false
+    }
+    $overrides = $config.security.overrides
+    return [bool]@($overrides.Keys | Where-Object { $_ -like '*.ApplyHardening' -and [bool]$overrides[$_] }).Count
+}
 function Get-PASDeploymentSnapshot {
     <# Status of a run for the desktop and the command line.
        Properties: RunId, Name, Status, CurrentComponent, Message, LastStep, StartedUtc, FinishedUtc,
-       CompletedEvents, ErrorEvents, Components (Id, Type, Status, Message), Events, OperationallyVerified.
+       CompletedEvents, ErrorEvents, Components (Id, Type, Status, Message), Events, OperationallyVerified,
+       Hardening.
        Run status: Launching, Running, Succeeded, or one of the stopped states Failed, Unknown, Blocked,
        Interrupted, LaunchFailed, Abandoned. #>
     [CmdletBinding()]param([Parameter(Mandatory)][string]$RunId, [string]$DataRoot = (Get-PASDataRoot), [int]$Tail = 150)
@@ -143,7 +160,11 @@ function Get-PASDeploymentSnapshot {
     $latest = @($events | Where-Object { $_.Stage } | Select-Object -Last 1)
     $lastStep = ''
     if ($latest.Count) { $lastStep = [string]$latest[-1].Stage }
+    $directory = Get-PASRunDirectory $RunId $DataRoot
     return [pscustomobject]@{
+        # Does this run apply the vendor hardening? Its steps then include the hardening steps
+        # (Get-PASStageCatalog -Hardening); the window counts progress against that list.
+        Hardening = (Test-PASRunHardening -RunDirectory $directory)
         RunId = $RunId
         Name = [string]$run.name
         Status = [string]$run.status
@@ -154,7 +175,7 @@ function Get-PASDeploymentSnapshot {
         FinishedUtc = [string]$run.finishedUtc
         CompletedEvents = @($events | Where-Object { $_.Event -eq 'TaskCompleted' }).Count
         ErrorEvents = @($events | Where-Object { $_.Status -eq 'Failed' }).Count
-        Components = @(Get-PASRunComponents -RunDirectory (Get-PASRunDirectory $RunId $DataRoot) -RunStatus ([string]$run.status))
+        Components = @(Get-PASRunComponents -RunDirectory $directory -RunStatus ([string]$run.status))
         Events = $events
         # A finished installer workflow does not prove that PAM works end to end (see Test-PASDeploymentHealth).
         OperationallyVerified = $false

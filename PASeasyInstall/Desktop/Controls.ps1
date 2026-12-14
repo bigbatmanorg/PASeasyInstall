@@ -568,8 +568,12 @@ function Start-PASUITask {
     <# Runs -ScriptBlock away from the window's thread and then calls -OnCompleted with its output (an array),
        or -OnFailed with the exception, on the window's thread. The script block runs in a runspace that has
        the backend commands of this window (the contract is loaded there first); it gets -ArgumentList as its
-       parameters and sees no variable of the window. #>
-    param([scriptblock]$ScriptBlock, [object[]]$ArgumentList = @(), [scriptblock]$OnCompleted = $null, [scriptblock]$OnFailed = $null)
+       parameters and sees no variable of the window.
+       -TimeoutSeconds: for work that only reads or checks. When it has not finished by then it is given up:
+       -OnFailed gets an error that says so, and the work is told to stop. Never for work that starts or
+       changes an installation: giving that up would not undo what it already did. 0: no limit. #>
+    param([scriptblock]$ScriptBlock, [object[]]$ArgumentList = @(), [scriptblock]$OnCompleted = $null, [scriptblock]$OnFailed = $null,
+        [ValidateRange(0, 86400)][int]$TimeoutSeconds = 0)
     $script:PASUIPending++
     $shell = [powershell]::Create()
     $shell.RunspacePool = $script:PASUIPool
@@ -585,7 +589,12 @@ function Start-PASUITask {
     [void]$shell.AddArgument([string]$S.Backend)
     [void]$shell.AddArgument($ScriptBlock.ToString())
     [void]$shell.AddArgument($ArgumentList)
-    [void]$script:PASUITasks.Add(@{ Shell = $shell; Handle = $shell.BeginInvoke(); OnCompleted = $OnCompleted; OnFailed = $OnFailed })
+    $deadline = [DateTime]::MaxValue
+    if ($TimeoutSeconds -gt 0) {
+        $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+    }
+    [void]$script:PASUITasks.Add(@{ Shell = $shell; Handle = $shell.BeginInvoke(); OnCompleted = $OnCompleted; OnFailed = $OnFailed
+            Deadline = $deadline; TimeoutSeconds = $TimeoutSeconds })
     $script:PASUITaskTimer.Start()
 }
 
@@ -612,6 +621,19 @@ function Complete-PASUITask {
 $script:PASUITaskTimer.Add_Tick({
         foreach ($task in @($script:PASUITasks)) {
             if (-not $task.Handle.IsCompleted) {
+                if ([DateTime]::UtcNow -lt $task.Deadline) {
+                    continue
+                }
+                # Given up: the window goes on. The work is asked to stop without waiting for it (a call that
+                # hangs in the network may take long to end); its shell is left to the runspace pool.
+                [void]$script:PASUITasks.Remove($task)
+                try {
+                    [void]$task.Shell.BeginStop($null, $null)
+                } catch {
+                    $null = $_
+                }
+                $late = New-Object System.TimeoutException ("no answer within $($task.TimeoutSeconds) seconds")
+                Complete-PASUITask $task $null $late
                 continue
             }
             [void]$script:PASUITasks.Remove($task)

@@ -1207,7 +1207,10 @@ function Add-PASUIServersPage {
         }
         $hardening = New-PASUICheck 'f-hardening' 'Apply the vendor hardening' ([bool]$S.Hardening)
         $why = New-PASUIText 'Off by default: everything is installed and registered, and the servers keep their Windows and Linux settings. On: every server is also hardened the way CyberArk prescribes (the Vault firewall and services, PVWA, CPM, PSM, PSMP, and the hardening GPOs of a new domain), after the installation works.' 'Hint' -Margin '27,2,0,0'
-        $columns += New-PASUIPanel 'Advanced' @($settings, $hardening, $why)
+        # Locked with the rest of the form while the servers are checked (Show-PASUIPreflight): the check and
+        # the installation after it use the lab as it was planned when the check began.
+        $R['AdvancedFields'] = New-PASUIPanel 'Advanced' @($settings, $hardening, $why)
+        $columns += $R['AdvancedFields']
         $widths = @('*', '*')
     }
     Add-PASUIChild $Page @(
@@ -1248,6 +1251,9 @@ function Show-PASUIPreflight {
     if ($R.ContainsKey('ServersGrid')) {
         $R['ServersGrid'].IsEnabled = -not $S.Checking
         $R['VaultFields'].IsEnabled = -not $S.Checking
+    }
+    if ($R.ContainsKey('AdvancedFields')) {
+        $R['AdvancedFields'].IsEnabled = -not $S.Checking
     }
     Show-PASUICheckColumn
     if ($S.Checking) {
@@ -1354,7 +1360,7 @@ function Add-PASUIReviewPage {
         $vault = 'Existing Vault'
     }
     $hardened = 'on'
-    if (-not $S.Hardening) {
+    if (-not (Test-PASUIPlanHardened $S)) {
         $hardened = 'off'
     }
     $domain = 'none'
@@ -1458,7 +1464,7 @@ function Show-PASUIRunStatus {
     $run = $S.Run
     $status = [string]$run.Status
     $kind = Get-PASUIStatusKind $status
-    $progress = Get-PASUIRunProgress -Snapshot $run -Catalog $Catalog -PlanItems $S.RunPlan
+    $progress = Get-PASUIRunProgress -Snapshot $run -Catalog (Get-PASUIRunCatalog $run $Catalog $HardenedCatalog) -PlanItems $S.RunPlan
     $elapsed = ''
     if ($run.PSObject.Properties['StartedUtc']) {
         $finished = ''
@@ -1578,7 +1584,7 @@ function Show-PASUIRunStatus {
 
 function Show-PASUIRunComponents {
     # One line per component: state, where, progress bar, current step. Several can be installing at once.
-    $progress = Get-PASUIRunProgress -Snapshot $S.Run -Catalog $Catalog -PlanItems $S.RunPlan
+    $progress = Get-PASUIRunProgress -Snapshot $S.Run -Catalog (Get-PASUIRunCatalog $S.Run $Catalog $HardenedCatalog) -PlanItems $S.RunPlan
     $active = Test-PASUIRunActive ([string]$S.Run.Status)
     $grid = New-PASUIGrid @('Auto', '2*', '3*', 'Auto')
     $number = 0

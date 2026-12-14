@@ -137,10 +137,10 @@ Passwords are kept in memory only. PASeasyInstall builds labs. Production use is
 | `-Credential` | Local administrator of the server (or a domain account that is administrator there). Asked for when missing. The default account name is Administrator; to use another account pass it here. |
 | `-VaultAdminPassword` | Password of the Vault user Administrator, used to register the component. Asked for when missing. |
 | `-LabPassword` | One password for the server account and the Vault Administrator. Only with -SecurityProfile Lab. |
-| `-SecurityProfile` | Secure (default): WinRM over HTTPS with a trusted certificate, and PVWA uses the certificate you name with -CertificateThumbprint. Lab: accepts self-signed WinRM certificates and creates a self-signed PVWA certificate. Every lab deviation is listed as a warning. Only the Lab profile was tested; Secure is not qualified. |
+| `-SecurityProfile` | Legacy compatibility parameter. Lab (default) is the only behaviour: self-signed WinRM certificates are accepted, and PVWA gets a self-signed certificate unless you name one with -CertificateThumbprint. Secure is still accepted, is not applied, and gives a warning. Use an isolated lab network. |
 | `-Options` | Further recipe options as a hashtable. They are stored in the configuration (components[].options) and win over the defaults. Supported for PVWA: pvwaUrl, tlsCertificateThumbprint, createLabCertificate, installDirectory, applicationDirectory, applicationName, vaultPort. |
 | `-PvwaUrl` | HTTPS URL users will open, with one application path, e.g. https://pvwa01.pam.lab/PasswordVault (option pvwaUrl). Default: https://&lt;ComputerName&gt;/PasswordVault when -ComputerName is a DNS name, otherwise https://&lt;computer name of the server&gt;/PasswordVault. |
-| `-CertificateThumbprint` | Thumbprint of the HTTPS certificate for PVWA. The certificate with its private key must already be in the LocalMachine\My store of the server (option tlsCertificateThumbprint). Required with the Secure profile. With the Lab profile a self-signed certificate is created when you leave it out. |
+| `-CertificateThumbprint` | Thumbprint of the HTTPS certificate for PVWA. The certificate with its private key must already be in the LocalMachine\My store of the server (option tlsCertificateThumbprint). A self-signed certificate is created when you leave it out. |
 | `-Wait` | Shows the progress until the run ends and returns the final run (see Wait-PASRun). |
 | `-PlanOnly` | Validates the input and returns the plan. Asks nothing and contacts no server. |
 
@@ -184,7 +184,7 @@ Passwords are kept in memory only. PASeasyInstall builds labs. Production use is
 | `-Credential` | Local administrator of the server (or a domain account that is administrator there). Asked for when missing. The default account name is Administrator; to use another account pass it here. |
 | `-VaultAdminPassword` | Password of the Vault user Administrator, used to register the component. Asked for when missing. |
 | `-LabPassword` | One password for the server account and the Vault Administrator. Only with -SecurityProfile Lab. |
-| `-SecurityProfile` | Secure (default): WinRM over HTTPS with a trusted certificate. Lab: accepts self-signed WinRM certificates. Every lab deviation is listed as a warning. Only the Lab profile was tested; Secure is not qualified. |
+| `-SecurityProfile` | Legacy compatibility parameter. Lab (default) is the only behaviour: self-signed WinRM certificates are accepted. Secure is still accepted, is not applied, and gives a warning. Use an isolated lab network. |
 | `-Options` | Further recipe options as a hashtable. They are stored in the configuration (components[].options) and win over the defaults. Supported for CPM: installDirectory, cpmUser, vaultPort, registrationMode (Clean or Upgrade), hardeningScript. |
 | `-PvwaCertificateFile` | Public certificate file (.cer, no private key) that CPM must trust to reach PVWA over HTTPS (options pvwaTrustCertificateFile and pvwaTrustCertificateSHA256; the SHA-256 is computed here). Secure profile: a self-signed CA certificate. Lab profile: the self-signed PVWA certificate itself is accepted too, as the audited deviation CPM.AllowPinnedLeafTrust. Leave it out when the server already trusts the PVWA certificate. |
 | `-Wait` | Shows the progress until the run ends and returns the final run (see Wait-PASRun). |
@@ -224,7 +224,7 @@ Passwords are kept in memory only. PASeasyInstall builds labs. Production use is
 | `-Credential` | Local administrator of the server (or a domain account that is administrator there). Asked for when missing. The default account name is Administrator; to use another account pass it here. |
 | `-VaultAdminPassword` | Password of the Vault user Administrator, used to register the component. Asked for when missing. |
 | `-LabPassword` | One password for the server account and the Vault Administrator. Only with -SecurityProfile Lab. |
-| `-SecurityProfile` | Secure (default): WinRM over HTTPS with a trusted certificate. Lab: accepts self-signed WinRM certificates. Every lab deviation is listed as a warning. Only the Lab profile was tested; Secure is not qualified. |
+| `-SecurityProfile` | Legacy compatibility parameter. Lab (default) is the only behaviour: self-signed WinRM certificates are accepted. Secure is still accepted, is not applied, and gives a warning. Use an isolated lab network. |
 | `-Options` | Further recipe options as a hashtable. They are stored in the configuration (components[].options) and win over the defaults. Supported for PSM: installDirectory, vaultPort. |
 | `-Wait` | Shows the progress until the run ends and returns the final run (see Wait-PASRun). |
 | `-PlanOnly` | Validates the input and returns the plan. Asks nothing and contacts no server. |
@@ -266,7 +266,7 @@ Passwords are kept in memory only. PASeasyInstall builds labs. Production use is
 | `-Credential` | The root account of the Linux server and its password. Asked for when missing. PSMP is installed as root; another account is refused. |
 | `-VaultAdminPassword` | Password of the Vault user Administrator, used to register the component. Asked for when missing. |
 | `-LabPassword` | One password for the server account and the Vault Administrator. Only with -SecurityProfile Lab. |
-| `-SecurityProfile` | Secure (default): the SSH host key of the server must already be known. Lab: the host key is trusted on first use. Every lab deviation is listed as a warning. Only the Lab profile was tested; Secure is not qualified. |
+| `-SecurityProfile` | Legacy compatibility parameter. Lab (default) is the only behaviour: the SSH host key of the server is trusted on first use. Secure is still accepted, is not applied, and gives a warning. Use an isolated lab network. |
 | `-Options` | Further recipe options as a hashtable. They are stored in the configuration (components[].options) and win over the defaults. Supported for PSMP: serverId, signingKeyFingerprint. |
 | `-AcceptEula` | Confirms that you read and accept the CyberArk end user license agreement of the PSMP installer. Required: without it the configuration is not valid. |
 | `-Wait` | Shows the progress until the run ends and returns the final run (see Wait-PASRun). |
@@ -305,7 +305,7 @@ Passwords are kept in memory only. PASeasyInstall builds labs. Production use is
 | `-Credential` | Local administrator of the server. Asked for when missing. The default account name is Administrator; to use another account pass it here. |
 | `-SafeModePassword` | Directory Services Restore Mode (DSRM) password to set. Asked for when missing. |
 | `-LabPassword` | One password for the server account and the DSRM password. Only with -SecurityProfile Lab. |
-| `-SecurityProfile` | Secure (default): WinRM over HTTPS with a trusted certificate. Lab: accepts self-signed WinRM certificates. Every lab deviation is listed as a warning. Only the Lab profile was tested; Secure is not qualified. |
+| `-SecurityProfile` | Lab (default): accepts the self-signed WinRM certificate of the server. Secure: the WinRM certificate must be trusted by this controller. Only Lab was tested; Secure is not qualified. |
 | `-Wait` | Shows the progress until the run ends and returns the final run (see Wait-PASRun). |
 | `-PlanOnly` | Validates the input and returns the plan. Asks nothing and contacts no server. |
 

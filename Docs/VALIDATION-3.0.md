@@ -103,6 +103,29 @@ operations); after restarting them the walk passed 46 checks up to and during th
   plans. **Owner's decision (2026-12-10):** 3.0 stays without a fix for now; `-Hardening` of a new Vault is not
   supported until it is solved. Cause, 2.x leads and reproduction: `Docs/OPEN-VAULT-HARDENING.md`.
 
+## Fixes from the code review of 2026-12-14 (local checks only, no lab run)
+
+The lab was not available. Nothing below was run against a server; the recipe changes in particular are
+checked by reading and by running the changed shell lines on this controller, not on a PTA or gateway server.
+
+| Fix | Test |
+| --- | --- |
+| `-Hardening` with a new Vault gives a warning that names the open problem (`Docs/OPEN-VAULT-HARDENING.md`); it is not refused | `LabFirstDefaults.Tests.ps1` |
+| `-SecurityProfile Secure` gives a warning that it is not applied; the help says so | `LabFirstDefaults.Tests.ps1` |
+| PTA verify: a refused connection no longer ends the retry loop (`pipefail`) | `LinuxRecipeChecks.Tests.ps1` (text) |
+| PTA: the passwords are no longer arguments of `sed` when the log excerpt is cleaned | `LinuxRecipeChecks.Tests.ps1` (text) |
+| HTML5 Gateway: an image without a readable SHA-512 file is refused (it was accepted) | `LinuxRecipeChecks.Tests.ps1` (text) |
+| HTML5 Gateway: `apt-get install` with `--no-upgrade`, `NEEDRESTART_SUSPEND=1` and the needrestart exemption | `LinuxRecipeChecks.Tests.ps1` (text) |
+| Gateway registration: a PVWA application pool restart that failed is repeated on the next run | `GatewayRegistration.Tests.ps1` (the script runs with a pretended Vault and IIS) |
+| Window: the Advanced settings are locked during the server check; review and confirmation show the planned lab | `UIDesktop.Tests.ps1` |
+| Window: the server check and the reads of a run are given up after a time limit instead of locking the window | `UIDesktop.Tests.ps1` |
+| Window: a hardened run is counted against the steps with hardening (`Get-PASRun` returns `Hardening`) | `UIDesktop.Tests.ps1`, Mock walk with hardening: 28 of 28 steps |
+
+Checks on this source: `Tools/Check-Source.ps1` PASS (228 files, 36 analyzer warnings). Pester, whole suite,
+not elevated: 713 passed, 92 failed; the same suite on the unchanged commit abd593f in the same session:
+696 passed, 92 failed, the same 92 tests (they need elevation, see above). The 17 added tests pass. The
+elevated suite was not run. `Tools/Check-DocLinks.py`: 0 problems after the command pages were regenerated.
+
 ## Known limitations found
 
 - A killed controller does not stop its `scp.exe` child: the orphan finishes its copy (run 5a508807). The

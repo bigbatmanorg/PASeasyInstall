@@ -122,7 +122,13 @@ case "$stage" in
     if [[ $mode = Enforcing ]]; then setenforce 0; fi
     rootPassword="$root_password" vault_ip="$vault" vault_timezone="$timezone" vault_adminUser="$vault_user" vault_adminPassword="$vault_password" pvwa_host="$pvwa_host" \
         /usr/libexec/platform-python "$tool" > "$root/pta_configuration.out" 2>&1 || {
-        grep -E 'ERROR|error' /opt/pta/logs/ptaAutomaticConfiguration.log 2>/dev/null | tail -n 5 | sed "s/$root_password/<password>/g; s/$vault_password/<password>/g" >&2
+        # The passwords are replaced inside the shell, as plain text: they never become an argument of another
+        # program (visible in the process list), and a password with / & or . is still replaced.
+        { grep -E 'ERROR|error' /opt/pta/logs/ptaAutomaticConfiguration.log 2>/dev/null || true; } | tail -n 5 | while IFS= read -r line; do
+            if [[ -n $root_password ]]; then line=${line//"$root_password"/<password>}; fi
+            if [[ -n $vault_password ]]; then line=${line//"$vault_password"/<password>}; fi
+            printf '%s\n' "$line"
+        done >&2
         echo 'The PTA automatic configuration failed (see /opt/pta/logs/ptaAutomaticConfiguration.log on the server)' >&2; exit 7; }
     restore
     trap - EXIT

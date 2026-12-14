@@ -24,6 +24,12 @@ success() {
     printf '{"stage":"%s","time":"%s"}\n' "$stage" "$(date -u +%FT%TZ)" > "$root/stage/$stage.json"
     jq -nc --arg m "$1" '{Changed:true,Message:$m}' | sed 's/^/PAEASY_RESULT:/'
 }
+paeasy_needrestart_guard() {
+    # As in the PSMP recipe: Ubuntu's needrestart must never restart the unit of the running step.
+    [[ -d /etc/needrestart ]] || return 0
+    install -d -m 755 /etc/needrestart/conf.d || return 0
+    printf '%s\n' '# PASeasyInstall: never restart its own attempt units mid-stage.' '$nrconf{override_rc}{qr(^paeasy-.*)} = 0;' > /etc/needrestart/conf.d/90-paeasyinstall.conf || true
+}
 engine() {
     # The vendor script uses Podman on the RHEL family and Docker elsewhere.
     if [[ -f /etc/redhat-release ]]; then echo podman; else echo docker; fi
@@ -42,7 +48,8 @@ case "$stage" in
     success 'Gateway server preflight successful';;
   Extract)
     command -v unzip >/dev/null || {
-        if command -v apt-get >/dev/null; then DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 -y -q install unzip; else dnf -y -q install unzip; fi
+        paeasy_needrestart_guard
+        if command -v apt-get >/dev/null; then DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get -o DPkg::Lock::Timeout=600 -y -q install --no-upgrade unzip; else dnf -y -q install unzip; fi
     }
     if [[ ! -e "$root/stage/Extract.json" ]]; then
         rm -rf "$payload"
@@ -52,7 +59,11 @@ case "$stage" in
     fi
     dir=$(console_dir)
     [[ -s "$dir/cahtml5gw" ]] || { echo 'The container image (cahtml5gw) is not in the package' >&2; exit 4; }
-    (cd "$dir" && sha512sum cahtml5gw | cut -d' ' -f1 | grep -qiF "$(grep -oiE '[0-9a-f]{128}' cahtml5gw.sha512)") || { echo 'The container image does not match its SHA-512 file' >&2; exit 4; }
+    # Without a hash to compare with, nothing is accepted: an empty search text would match any image.
+    expected=$(grep -oiE '[0-9a-f]{128}' "$dir/cahtml5gw.sha512" 2>/dev/null | head -n 1 || true)
+    [[ -n $expected ]] || { echo 'The SHA-512 file of the container image (cahtml5gw.sha512) is missing or holds no hash' >&2; exit 4; }
+    actual=$(sha512sum "$dir/cahtml5gw" | cut -d' ' -f1)
+    [[ ${actual,,} = "${expected,,}" ]] || { echo 'The container image does not match its SHA-512 file' >&2; exit 4; }
     chmod +x "$dir/html5_console.sh"
     success 'Gateway package unpacked and the container image checked';;
   Prerequisites)
@@ -61,8 +72,11 @@ case "$stage" in
         if [[ $tool = podman ]]; then
             dnf -y -q install podman
         else
+            paeasy_needrestart_guard
             DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 -q update
-            DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 -y -q install docker.io
+            # Only what is missing: an upgrade of an installed library makes needrestart restart services,
+            # and that once ended the running step of the PSMP recipe.
+            DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get -o DPkg::Lock::Timeout=600 -y -q install --no-upgrade docker.io
         fi
     fi
     if [[ $tool = docker ]]; then systemctl enable --now docker; fi

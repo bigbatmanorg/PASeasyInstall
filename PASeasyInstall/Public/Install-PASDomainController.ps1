@@ -34,9 +34,8 @@ function Install-PASDomainController {
     .PARAMETER LabPassword
     One password for the server account and the DSRM password. Only with -SecurityProfile Lab.
     .PARAMETER SecurityProfile
-    Secure (default): WinRM over HTTPS with a trusted certificate. Lab: accepts self-signed WinRM
-    certificates. Every lab deviation is listed as a warning.
-    Only the Lab profile was tested; Secure is not qualified.
+    Lab (default): accepts the self-signed WinRM certificate of the server. Secure: the WinRM certificate
+    must be trusted by this controller. Only Lab was tested; Secure is not qualified.
     .PARAMETER Wait
     Shows the progress until the run ends and returns the final run (see Wait-PASRun).
     .PARAMETER PlanOnly

@@ -185,6 +185,10 @@ function New-PASDeploymentConfiguration {
         [AllowEmptyString()][string]$KeysFolder = '',
         [string]$DataRoot = (Get-PASDataRoot))
     if ($SkipHardening -and $Hardening) { throw 'Choose either -Hardening or -SkipHardening.' }
+    if ($SecurityProfile -eq 'Secure') {
+        # The value is still accepted so that old scripts run, but it must not pass for a protection it is not.
+        Write-Warning '-SecurityProfile Secure is a legacy value and is not applied: the installation uses the Lab behaviour (self-signed WinRM and PVWA certificates are accepted). Use it only on an isolated lab network.'
+    }
     $SecurityProfile = 'Lab'
     $lab = $true
     $overrides = [ordered]@{}

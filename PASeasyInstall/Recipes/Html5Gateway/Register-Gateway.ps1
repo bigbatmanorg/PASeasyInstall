@@ -120,6 +120,8 @@ $transfer = @('SAFE=PVWAConfig', 'FOLDER=Root', 'FILE=PVConfiguration.xml', ('LO
 $session = $null
 $changed = $false
 $psmServers = 0
+# Written at the end of a registration (see below), read by Register-Verify.ps1.
+$record = Join-Path $work ('registered-' + $gatewayId + '.json')
 try {
     $session = Open-PAPacliVaultSession $pacli $VaultPassword -Address ([string]$Settings.VaultAddress)
     $null = Open-PAPacliSafe $session 'PVWAConfig'
@@ -135,6 +137,11 @@ try {
         if ($Stage -eq 'Register') {
             $changed = Set-GatewayEntries $configuration
             if ($changed) {
+                # The record of an earlier registration is no longer true. It is written again only after the
+                # application pool was restarted; until then a repeated run knows the restart is still owed.
+                if (Test-Path -LiteralPath $record -PathType Leaf) {
+                    Remove-Item -LiteralPath $record -Force
+                }
                 $configuration.Save($file)
                 $put = Invoke-PAPacliProcess -Pacli $pacli -Operation STOREFILE -SessionId $session.Id -Arguments $transfer -TimeoutSeconds 60
                 if (-not (Test-PAPacliCleanAcknowledgement $put)) {
@@ -173,13 +180,15 @@ if ($Stage -eq 'Verify') {
         Evidence = @("PsmServers=$psmServers")
     }
 }
-if ($changed) {
-    # PVWA reads its configuration when the application starts.
+# PVWA reads its configuration when the application starts. No record means the restart is still owed: an
+# earlier run stored the change and then failed to restart the pool, so this run finds nothing to change.
+$restartOwed = -not (Test-Path -LiteralPath $record -PathType Leaf)
+if ($changed -or $restartOwed) {
     Import-Module WebAdministration -ErrorAction Stop
     Restart-WebAppPool -Name 'PasswordVaultWebAccessPool' -ErrorAction Stop
 }
 # What was registered, for the read-only check of this step (Register-Verify.ps1).
 @{ gatewayId = $gatewayId; address = $gatewayAddress; port = $gatewayPort; psmServers = $psmServers; utc = [DateTime]::UtcNow.ToString('o') } |
     ConvertTo-Json |
-    Set-Content -LiteralPath (Join-Path $work ('registered-' + $gatewayId + '.json')) -Encoding UTF8
+    Set-Content -LiteralPath $record -Encoding UTF8
 return [pscustomobject]@{Changed = $changed; Message = "Gateway '$gatewayId' ($gatewayAddress`:$gatewayPort) registered for $psmServers PSM server(s) in the PVWA configuration" }

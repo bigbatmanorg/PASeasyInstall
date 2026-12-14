@@ -53,10 +53,9 @@ function New-PASLabConfiguration {
     .PARAMETER DRUsername
     Windows account name for the DR Vault server, if it differs from the Primary.
     .PARAMETER SecurityProfile
-    Secure (default) or Lab. Lab adds the explicit, audited deviations a template-built lab needs:
-    self-signed WinRM certificates, RDP to the Vault from the controller, a self-signed PVWA
-    certificate that CPM pins.
-    Only the Lab profile was tested; Secure is not qualified.
+    Legacy compatibility parameter. Lab (default) is the only behaviour: self-signed WinRM certificates are
+    accepted and CPM pins the self-signed PVWA certificate. Secure is still accepted, is not applied, and
+    gives a warning. Use an isolated lab network.
     .PARAMETER AcceptEula
     Confirms that you read and accept the CyberArk end user license agreement of the PSMP, HTML5 Gateway and PTA installers.
     Required when the lab contains a PSMP, an HTML5 Gateway or PTA.

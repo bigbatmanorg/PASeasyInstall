@@ -39,9 +39,8 @@ function Install-PASPSMP {
     .PARAMETER LabPassword
     One password for the server account and the Vault Administrator. Only with -SecurityProfile Lab.
     .PARAMETER SecurityProfile
-    Secure (default): the SSH host key of the server must already be known. Lab: the host key is
-    trusted on first use. Every lab deviation is listed as a warning.
-    Only the Lab profile was tested; Secure is not qualified.
+    Legacy compatibility parameter. Lab (default) is the only behaviour: the SSH host key of the server is
+    trusted on first use. Secure is still accepted, is not applied, and gives a warning. Use an isolated lab network.
     .PARAMETER Options
     Further recipe options as a hashtable. They are stored in the configuration (components[].options)
     and win over the defaults. Supported for PSMP: serverId, signingKeyFingerprint.
@@ -110,7 +109,7 @@ function Install-PASPSMP {
         Credential = $Credential
         VaultAdminPassword = $VaultAdminPassword
         LabPassword = $LabPassword
-        SecurityProfile = 'Lab'
+        SecurityProfile = $SecurityProfile
         Hardening = [bool]$Hardening
         Options = $componentOptions
         AcceptEula = $AcceptEula

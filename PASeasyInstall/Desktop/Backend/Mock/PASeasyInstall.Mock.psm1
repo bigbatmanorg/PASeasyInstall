@@ -37,12 +37,12 @@ function Get-PASMockStageSeconds {
 
 function Get-PASMockStages {
     # Stage names of one plan item type, in run order, from the real catalog.
-    param([string]$Type)
+    param([string]$Type, [switch]$Hardening)
     $component = $Type
     if ($Type -eq 'DRVault') {
         $component = 'DR'
     }
-    return @(Get-PASStageCatalog -Component $component | Sort-Object -Property Order | ForEach-Object { [string]$_.Stage })
+    return @(Get-PASStageCatalog -Component $component -Hardening:$Hardening | Sort-Object -Property Order | ForEach-Object { [string]$_.Stage })
 }
 
 function New-PASMockTimeline {
@@ -414,6 +414,7 @@ function Get-PASMockSnapshot {
     return [pscustomobject]@{
         RunId = $RunId
         Name = [string]$run.Name
+        Hardening = [bool]$run.Hardening
         Status = [string]$clock.Status
         CurrentComponent = $currentComponent
         Message = $message
@@ -463,8 +464,10 @@ function Install-PASLab {
     $plan = Get-PASLabPlan -Configuration $cfg
     $items = @()
     $steps = @()
+    # As a real run: with the vendor hardening its steps include the hardening steps.
+    $hardening = [bool]$cfg['execution']['hardening']
     foreach ($item in @($plan.Items)) {
-        $stages = @(Get-PASMockStages ([string]$item.Type))
+        $stages = @(Get-PASMockStages ([string]$item.Type) -Hardening:$hardening)
         $items += @{ Id = [string]$item.Id; Type = [string]$item.Type; StageCount = $stages.Count }
         foreach ($stage in $stages) {
             $steps += @{
@@ -504,6 +507,7 @@ function Install-PASLab {
     $null = Export-PASLabConfiguration -Configuration $cfg -Path (Join-Path $runDirectory 'config.json') -Force
     $script:Runs[$runId] = @{
         Name = $name
+        Hardening = $hardening
         LeftOut = @()
         StartUtc = [datetime]::UtcNow
         Items = $items

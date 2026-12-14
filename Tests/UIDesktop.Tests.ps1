@@ -187,6 +187,52 @@ Describe 'UI backend contract' {
     }
 }
 
+Describe 'A run says whether it applies the vendor hardening' {
+    It 'reads it from the frozen configuration of the run (Live)' {
+        InModuleScope PASeasyInstall -Parameters @{ Root = (Join-Path $TestDrive 'hardening-data'); Selection = $script:selection } {
+            param($Root, $Selection)
+            Mock Get-PASRunRecord {
+                return [pscustomobject]@{ name = 'Lab'; status = 'Running'; currentComponent = ''; message = ''; startedUtc = ''; finishedUtc = '' }
+            }
+            Mock Get-PASDeploymentEvents { return @() }
+            Mock Get-PASRunComponents { return @() }
+            foreach ($case in @(@{ Id = ('a' * 32); Hardening = $true }, @{ Id = ('b' * 32); Hardening = $false })) {
+                $directory = Get-PASRunDirectory $case.Id $Root
+                $null = New-Item -ItemType Directory -Path $directory -Force
+                $cfg = New-PASLabConfiguration -Environment HardLab -VaultMode Existing -ExistingVaultAddress 192.0.2.5 -Media $Selection -AcceptEula `
+                    -Instances @(@{ Type = 'PVWA'; Name = 'PVWA01'; Address = '192.0.2.33' }) -Hardening:$case.Hardening
+                $null = Export-PASLabConfiguration -Configuration $cfg -Path (Join-Path $directory 'config.json') -Force
+                (Get-PASDeploymentSnapshot -RunId $case.Id -DataRoot $Root).Hardening | Should -Be $case.Hardening
+            }
+            # A run whose configuration cannot be read counts as not hardened.
+            (Get-PASDeploymentSnapshot -RunId ('c' * 32) -DataRoot $Root).Hardening | Should -BeFalse
+        }
+    }
+    It 'is simulated the same way, with the hardening steps in the simulated run (Mock)' {
+        $mock = Import-Module (Join-Path $uiRoot 'Backend/Mock/PASeasyInstall.Mock.psd1') -PassThru -Force
+        try {
+            $password = New-Object Security.SecureString
+            foreach ($char in 'not-a-real-password'.ToCharArray()) {
+                $password.AppendChar($char)
+            }
+            $steps = @{}
+            foreach ($hardening in $true, $false) {
+                $cfg = New-PASLabConfiguration -Environment HardLab -VaultMode Existing -ExistingVaultAddress 192.0.2.5 -Media $script:selection -AcceptEula `
+                    -Instances @(@{ Type = 'PVWA'; Name = 'PVWA01'; Address = '192.0.2.33' }) -Hardening:$hardening
+                $runId = Install-PASLab -Configuration $cfg -LabPassword $password
+                $run = Get-PASRun -RunId $runId
+                $run.Hardening | Should -Be $hardening
+                $null = Stop-PASRun -RunId $runId -Force
+                $steps[$hardening] = @(Get-PASStageCatalog -Component PVWA -Hardening:$hardening).Count
+            }
+            $steps[$true] | Should -BeGreaterThan $steps[$false]
+        } finally {
+            Remove-Module $mock
+            Import-PASTestModule
+        }
+    }
+}
+
 Describe 'Media inventory and selection' {
     It 'finds plain files and bundle entries without extracting, and drops bundle copies of plain files' {
         @($script:inventory | Where-Object { $_.Component -eq 'PVWA' }).Count | Should -Be 1
@@ -332,6 +378,17 @@ Describe 'Run preparation for a composed lab' {
 Describe 'Desktop model' {
     BeforeAll {
         . (Join-Path $uiRoot 'Model.ps1')
+    }
+    It 'counts a hardened installation against the steps with the hardening, whatever the form says' {
+        $plain = @{ PVWA = @('install', 'register', 'verify') }
+        $hardened = @{ PVWA = @('install', 'register', 'harden', 'verify') }
+        $run = [pscustomobject]@{ Hardening = $true; Components = @(); Events = @() }
+        (Get-PASUIRunCatalog $run $plain $hardened).PVWA.Count | Should -Be 4
+        $run.Hardening = $false
+        (Get-PASUIRunCatalog $run $plain $hardened).PVWA.Count | Should -Be 3
+        # A snapshot without the property (an older backend) and no snapshot count as not hardened.
+        (Get-PASUIRunCatalog ([pscustomobject]@{ Components = @() }) $plain $hardened).PVWA.Count | Should -Be 3
+        (Get-PASUIRunCatalog $null $plain $hardened).PVWA.Count | Should -Be 3
     }
     It 'needs five servers for the Full lab and puts CPM on the PVWA server' {
         $state = New-PASUIState
@@ -847,6 +904,72 @@ Describe 'Desktop screens' {
         $page = Get-TestPage $state 'run'
         $page.Text | Should -Match 'Try this step again'
         ([regex]::Matches($page.Text, 'Steps that are finished are not repeated')).Count | Should -Be 1
+    }
+    It 'tells on the review page what the planned lab does, not what the tick box says now' {
+        # The tick box can change after the lab was planned; Install-PASLab gets the planned lab.
+        $state = New-PASUIState
+        $state.Check = @{ Valid = $true; Issues = @(); Warnings = @() }
+        $state.Hardening = $true
+        $state.Configuration = @{ execution = @{ hardening = $false } }
+        Test-PASUIPlanHardened $state | Should -BeFalse
+        (Get-TestPage $state 'review').Text | Should -Match 'Hardening\s+off'
+        $state.Hardening = $false
+        $state.Configuration = @{ execution = @{ hardening = $true } }
+        Test-PASUIPlanHardened $state | Should -BeTrue
+        (Get-TestPage $state 'review').Text | Should -Match 'Hardening\s+on'
+        # No planned lab yet: the form decides.
+        $state.Configuration = $null
+        Test-PASUIPlanHardened $state | Should -BeFalse
+    }
+    It 'locks the Advanced settings with the rest of the form while the servers are checked' {
+        $state = New-PASUIState
+        $state.Advanced = $true
+        $null = Get-TestPage $state 'servers'
+        $script:R['AdvancedFields'].IsEnabled | Should -BeTrue
+        $state.Checking = $true
+        $null = Get-TestPage $state 'servers'
+        $script:R['AdvancedFields'].IsEnabled | Should -BeFalse
+        $script:R['VaultFields'].IsEnabled | Should -BeFalse
+    }
+    It 'gives up background work that only reads when it does not answer in time, and goes on' {
+        $script:S = New-PASUIState
+        $script:S.Backend = 'Mock'
+        $script:taskAnswer = @{ Failure = $null; Completed = $false; Quick = $null }
+        # The window's own wrapper (App.ps1) turns an error of a callback into the red message line; the
+        # screens here have no window, so an error simply reaches the test.
+        function Invoke-PASUISafe {
+            param([scriptblock]$Action)
+            & $Action
+        }
+        $started = [DateTime]::UtcNow
+        Start-PASUITask -TimeoutSeconds 1 -ScriptBlock {
+            Start-Sleep -Seconds 120
+        } -OnCompleted {
+            $script:taskAnswer.Completed = $true
+        } -OnFailed {
+            param($failure)
+            $script:taskAnswer.Failure = $failure
+        }
+        $deadline = [DateTime]::UtcNow.AddSeconds(30)
+        while (-not $script:taskAnswer.Failure -and [DateTime]::UtcNow -lt $deadline) {
+            Wait-PASUIPump 100
+        }
+        $script:taskAnswer.Failure | Should -Not -BeNullOrEmpty
+        ([string]$script:taskAnswer.Failure.Message) | Should -Match 'no answer within 1 seconds'
+        $script:taskAnswer.Completed | Should -BeFalse
+        ([DateTime]::UtcNow - $started).TotalSeconds | Should -BeLessThan 30
+        # Work without a limit, and work that answers in time, still ends the usual way.
+        Start-PASUITask -TimeoutSeconds 60 -ScriptBlock {
+            'done'
+        } -OnCompleted {
+            param($result)
+            $script:taskAnswer.Quick = @($result)[0]
+        }
+        $deadline = [DateTime]::UtcNow.AddSeconds(30)
+        while (-not $script:taskAnswer.Quick -and [DateTime]::UtcNow -lt $deadline) {
+            Wait-PASUIPump 100
+        }
+        $script:taskAnswer.Quick | Should -Be 'done'
     }
     It 'lists the installations of this computer on the start page' {
         $state = New-PASUIState

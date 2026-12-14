@@ -17,7 +17,9 @@ case "$stage" in
     version=''
     for attempt in $(seq 1 36); do
         if systemctl is-active --quiet appmgr; then
-            version=$(curl --silent --insecure --max-time 10 https://localhost:8443/diamond/version 2>/dev/null | sed -n 's/.*Diamond.version = "\([0-9.]*\)".*/\1/p' | head -n 1)
+            # "|| true": a refused connection (the web application is still starting) must reach the next
+            # attempt; with pipefail the failed curl would otherwise end the whole check here.
+            version=$(curl --silent --insecure --max-time 10 https://localhost:8443/diamond/version 2>/dev/null | sed -n 's/.*Diamond.version = "\([0-9.]*\)".*/\1/p' | head -n 1) || true
             [[ -n $version ]] && break
         fi
         sleep 10

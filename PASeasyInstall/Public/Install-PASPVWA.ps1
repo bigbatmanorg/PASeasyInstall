@@ -33,10 +33,9 @@ function Install-PASPVWA {
     .PARAMETER LabPassword
     One password for the server account and the Vault Administrator. Only with -SecurityProfile Lab.
     .PARAMETER SecurityProfile
-    Secure (default): WinRM over HTTPS with a trusted certificate, and PVWA uses the certificate you
-    name with -CertificateThumbprint. Lab: accepts self-signed WinRM certificates and creates a
-    self-signed PVWA certificate. Every lab deviation is listed as a warning.
-    Only the Lab profile was tested; Secure is not qualified.
+    Legacy compatibility parameter. Lab (default) is the only behaviour: self-signed WinRM certificates are
+    accepted, and PVWA gets a self-signed certificate unless you name one with -CertificateThumbprint.
+    Secure is still accepted, is not applied, and gives a warning. Use an isolated lab network.
     .PARAMETER Options
     Further recipe options as a hashtable. They are stored in the configuration (components[].options)
     and win over the defaults. Supported for PVWA: pvwaUrl, tlsCertificateThumbprint,
@@ -47,8 +46,8 @@ function Install-PASPVWA {
     otherwise https://<computer name of the server>/PasswordVault.
     .PARAMETER CertificateThumbprint
     Thumbprint of the HTTPS certificate for PVWA. The certificate with its private key must already be
-    in the LocalMachine\My store of the server (option tlsCertificateThumbprint). Required with the
-    Secure profile. With the Lab profile a self-signed certificate is created when you leave it out.
+    in the LocalMachine\My store of the server (option tlsCertificateThumbprint). A self-signed
+    certificate is created when you leave it out.
     .PARAMETER Wait
     Shows the progress until the run ends and returns the final run (see Wait-PASRun).
     .PARAMETER PlanOnly
@@ -127,7 +126,7 @@ function Install-PASPVWA {
         Credential = $Credential
         VaultAdminPassword = $VaultAdminPassword
         LabPassword = $LabPassword
-        SecurityProfile = 'Lab'
+        SecurityProfile = $SecurityProfile
         Hardening = [bool]$Hardening
         Options = $componentOptions
         Wait = $Wait
