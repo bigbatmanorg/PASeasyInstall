@@ -48,7 +48,7 @@ name in DNS.
 
 Sometimes a test needs servers without the security settings. Then:
 
-- **Window:** on the Servers step, switch **Advanced** on and *Apply the vendor hardening* off.
+- **Window:** leave *Apply the vendor hardening* unticked. It is on the Lab step under **More options: Active Directory, hardening**, and off unless you tick it.
 - **Prompt:** `New-PASLabConfiguration ... -SecurityProfile Lab -SkipHardening`.
 
 Everything is installed and registered. What is left out:
@@ -58,7 +58,8 @@ Everything is installed and registered. What is left out:
 - the CyberArk hardening GPOs of a new domain.
 
 It is listed as `SECURITY DEVIATION: <Component>.ApplyHardening = False` for each component, and the window says
-**The servers will NOT be hardened** on the Install step and in the question before the installation.
+*Hardening: off* in the summary before the installation and **The servers will NOT be hardened** in the question
+before it starts.
 
 It is possible only with the Lab profile, and it is for tests only. To get a hardened lab afterwards, reset the
 servers and install again. Which labs were installed this way is in the

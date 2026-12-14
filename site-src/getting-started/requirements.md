@@ -27,8 +27,7 @@ The Windows computer you run PASeasyInstall on.
 | Session | Start installations from a local session (console or remote desktop), not from a remote PowerShell session. See [Troubleshooting](../troubleshooting/index.md#the-controller-could-not-be-started-windows-dpapi). |
 
 The address of the controller matters: a hardened Vault accepts management connections only from the
-controller address of the lab. The window fills it in. To change it, switch on **Advanced** and edit
-**Address of this computer** on the Servers step.
+controller address of the lab. The window fills it in.
 
 ## The servers
 

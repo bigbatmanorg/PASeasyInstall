@@ -15,7 +15,7 @@ $cfg = New-PASLabConfiguration -Environment MyLab -VaultMode Primary -PrimaryAdd
                  @{ Type = 'PSM';  Name = 'PSM01';  Address = '192.0.2.31' })
 ```
 
-In the window: **New domain** on the Lab step (with **Advanced** on).
+In the window: **New domain** on the Lab step, under **More options: Active Directory, hardening**.
 
 One more Windows Server 2022 becomes the first domain controller of a new forest. It needs a fixed address, and
 nothing else is installed on it. Its local administrator becomes the administrator of the domain, with the same
@@ -52,7 +52,7 @@ New-PASLabConfiguration ... -DomainMode Existing -DomainName corp.example `
     -DomainControllerAddress 192.0.2.5 -DomainUsername joinaccount
 ```
 
-In the window: **A domain I already have** (with **Advanced** on). On the Servers step its line takes the address
+In the window: **A domain I already have** on the Lab step, under **More options: Active Directory, hardening**. On the Servers step its line takes the address
 of one of its DNS servers, a domain account that may join computers, and its password.
 
 The servers use the DNS server at `-DomainControllerAddress` and join with a domain account that may join

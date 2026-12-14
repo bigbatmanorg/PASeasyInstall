@@ -1,4 +1,4 @@
-# PASeasyInstall desktop window (WPF, part of Windows; no other module is needed).
+﻿# PASeasyInstall desktop window (WPF, part of Windows; no other module is needed).
 #
 # How it is built:
 #   Window.xaml    the shell of the window and every style
@@ -76,8 +76,8 @@ foreach ($type in @('Vault', 'DR', 'PVWA', 'CPM', 'PSM', 'PSMP', 'HTML5GW', 'PTA
 
 $window = [Windows.Markup.XamlReader]::Parse([IO.File]::ReadAllText((Join-Path $PSScriptRoot 'Window.xaml')))
 $ui = @{}
-foreach ($name in @('Shell', 'Main', 'Nav', 'NavToggle', 'NavHome', 'BrandIcon', 'BrandText', 'NavItems', 'NavActions', 'NavAdvanced', 'NavAdvancedIcon',
-        'OptAdvanced', 'SimBadge', 'SimText', 'Content', 'TopBar', 'PageTitle', 'PageLead', 'HeadExtra', 'HeadActions', 'StatusBar',
+foreach ($name in @('Shell', 'Main', 'Nav', 'NavToggle', 'NavHome', 'BrandIcon', 'BrandText', 'NavItems', 'NavActions',
+        'SimBadge', 'SimText', 'Content', 'TopBar', 'PageTitle', 'HeadExtra', 'HeadActions', 'StatusBar',
         'Notice', 'NoticeIcon', 'NoticeText', 'Bar', 'BtnBack', 'BackText', 'BtnNext', 'NextBusy', 'NextText', 'NextArrow', 'BarText', 'Page', 'PageHost',
         'Overlay', 'DialogTitle', 'DialogText', 'DialogFields', 'DialogHint', 'DialogNo', 'DialogYes')) {
     $ui[$name] = $window.FindName($name)
@@ -159,20 +159,23 @@ function Show-PASUIScreen {
     # Draws one screen completely: the navigation, the page header, the page and the status bar.
     param([string]$Screen)
     $changed = ([string]$S.Screen -ne $Screen)
+    if ($changed -and ($Screen -eq 'servers' -or [string]$S.Screen -eq 'servers')) {
+        # Leaving the last step or coming back to it: the lab or the media may change or have changed, so the
+        # servers are checked again before anything is installed.
+        Clear-PASUIServerCheck
+    }
     $S.Screen = $Screen
     $R.Clear()
     $ui.PageHost.Children.Clear()
     $ui.HeadActions.Children.Clear()
     $ui.HeadExtra.Content = $null
-    $ui.PageLead.Text = ''
     $script:PASUIPageFill = $false
     $script:PASUILastWide = Test-PASUIWide
     switch ($Screen) {
         'home' { Add-PASUIHomePage $ui.PageHost }
-        'media' { Add-PASUIMediaPage $ui.PageHost }
         'lab' { Add-PASUILabPage $ui.PageHost }
+        'media' { Add-PASUIMediaPage $ui.PageHost }
         'servers' { Add-PASUIServersPage $ui.PageHost }
-        'review' { Add-PASUIReviewPage $ui.PageHost }
         'run' { Add-PASUIRunPage $ui.PageHost }
     }
     # A page that fills the window gives its last part the height that is left, and that part scrolls on its
@@ -213,7 +216,7 @@ function Show-PASUIIssues {
         $script:PASUIFormIssuesShown = [bool]$issues.Count
         if ($issues.Count) {
             Set-PASUIRegion 'PreflightResult'
-            $ui.Page.ScrollToEnd()
+            $ui.Page.ScrollToHome()
         }
         return (-not $issues.Count)
     }
@@ -258,9 +261,36 @@ function Test-PASUISecureText {
 
 $script:PASUIFormIssuesShown = $false
 
+function Clear-PASUIServerCheck {
+    # The result of the server check does not stand any more, because the lab or the media can have changed.
+    # A check that is still running is for the lab as it was: its result is thrown away when it arrives.
+    if ($S.Checking) {
+        $S['CheckStale'] = $true
+    }
+    $S.Preflight = $null
+}
+
+function Reset-PASUIServerCheck {
+    # An entry of the Servers step changed: the result of the server check does not stand for it any more.
+    # The summary leaves the page and the button of the header checks the servers again, so that nothing is
+    # installed with entries that were not checked. Nothing of the form is drawn again: the caret stays put.
+    if (-not $S.Preflight -or $S.Checking) {
+        return
+    }
+    $S.Preflight = $null
+    if ($S.Screen -eq 'servers') {
+        Show-PASUIPreflight
+        Show-PASUIBar
+        Show-PASUINav
+    }
+}
+
 function Update-PASUIFormIssues {
-    # While the list of what is missing on the Servers step is shown, an entry that is filled in leaves it at
-    # once: the list never names something that was already corrected. It is not shown before Next is pressed.
+    # An entry of the Servers step changed (every text and password box of it reports here). The servers are
+    # checked again before an installation (Reset-PASUIServerCheck). While the list of what is missing is
+    # shown, an entry that is filled in leaves it at once: the list never names something that was already
+    # corrected. It is not shown before the button is pressed.
+    Reset-PASUIServerCheck
     if (-not $script:PASUIFormIssuesShown -or $S.Screen -ne 'servers') {
         return
     }
@@ -294,7 +324,20 @@ function Clear-PASUIPasswords {
     foreach ($key in @($S.Slots.Keys)) {
         $S.Slots[$key].Remove('Password')
     }
+    foreach ($kind in @($S.Shared.Keys)) {
+        $S.Shared[$kind].Password = ''
+    }
     $S.Secrets = @{}
+}
+
+function Get-PASUISlotSecret {
+    # The password typed for a line of the Servers form: its own, or the one given for all servers of its kind.
+    param($Slot)
+    $password = Get-PASUITypedSecret ('srv-' + [string]$Slot.Key + '-pass')
+    if (-not $password -and (Get-PASUISharedAccount $S $Slot)) {
+        $password = Get-PASUITypedSecret ('all-' + ([string]$Slot.Os).ToLowerInvariant() + '-pass')
+    }
+    return $password
 }
 
 function Get-PASUIFormAccounts {
@@ -309,7 +352,7 @@ function Get-PASUIFormAccounts {
         # The domain line of the form answers three things: the password the servers join with, the domain
         # account that installs PSM on a domain member, and (new domain) the restore mode password.
         if ($domainSlot -and $key -in @('DomainJoinPassword', 'ADSafeMode', 'PSMDomainInstaller')) {
-            $domainPassword = Get-PASUITypedSecret ('srv-' + [string]$domainSlot.Key + '-pass')
+            $domainPassword = Get-PASUISlotSecret $domainSlot
             if (-not $domainPassword) {
                 throw "Enter the password for: $($domainSlot.Roles)"
             }
@@ -333,7 +376,7 @@ function Get-PASUIFormAccounts {
         $slot = @($slots | Where-Object { (Get-PASUISlotValue $S $_ 'Address') -eq $address }) | Select-Object -First 1
         $password = $null
         if ($slot) {
-            $password = Get-PASUITypedSecret ('srv-' + [string]$slot.Key + '-pass')
+            $password = Get-PASUISlotSecret $slot
         }
         if (-not $password) {
             throw "Enter the password for: $($requirement.Label)"
@@ -734,8 +777,8 @@ function Complete-PASUIPlanTask {
 }
 
 function Save-PASUILabFile {
-    # Writes the lab of the window as a lab file (no password is in it). On the Install step the configuration
-    # exists already; on the Servers step it is built from what is in the form now. No server is contacted.
+    # Writes the lab of the window as a lab file (no password is in it). When the server check passed, the
+    # configuration exists already; otherwise it is built from what is in the form now. No server is contacted.
     param([string]$Path)
     $S.SavePath = $Path
     $saveIt = {
@@ -754,7 +797,7 @@ function Save-PASUILabFile {
     }
     # While the servers are checked the form is locked and the check uses $S.Configuration: save that one and
     # lay out no new plan, which would take the configuration away from the running check.
-    if ($S.Configuration -and ($S.Screen -eq 'review' -or ($S.Checking -and -not $S.PlanBusy))) {
+    if ($S.Configuration -and ((Test-PASUIReadyToInstall $S) -or ($S.Checking -and -not $S.PlanBusy))) {
         & $saveIt
     } else {
         Start-PASUIPlan $saveIt
@@ -801,6 +844,8 @@ function Invoke-PASUIMediaScan {
         $S.MediaAuto = $answer.Selection
         $S.MediaSelection = Merge-PASUIMediaSelection $S $answer.Selection
         $S.MediaScanned = $true
+        # What the installers are read from changed: a server check from before does not stand for it.
+        Clear-PASUIServerCheck
         Set-PASUINotice
         $then = $S.AfterScan
         $S.AfterScan = $null
@@ -909,13 +954,18 @@ function Add-PASUITypedMedia {
 }
 
 function Start-PASUIServerCheck {
-    # "Next" on the Servers step. The window says at once that it is checking and stays usable: everything
-    # runs in the background. First the plan is laid out from the entries. Part 1, within seconds: does every
-    # server answer at all? Part 2: sign in to each one and check that it is ready. Only when everything
-    # passed the review step is shown.
+    # "Check the servers" on the Servers step. The window says at once that it is checking and stays usable:
+    # everything runs in the background. First the plan is laid out from the entries. Part 1, within seconds:
+    # does every server answer at all? Part 2: sign in to each one and check that it is ready. Only when
+    # everything passed, the page shows what will be installed and its button becomes Install.
     $S.Preflight = $null
+    $S['CheckStale'] = $false
     Show-PASUIServerCheckPhase 'plan'
     Start-PASUIPlan {
+        if ($S['CheckStale']) {
+            Show-PASUIServerCheckPhase ''
+            return
+        }
         if (-not $S.Check.Valid) {
             Show-PASUIServerCheckPhase ''
             Set-PASUIRegion 'ServersIssues' @((New-PASUIIssueBox @($S.Check.Issues) 'The plan has problems'))
@@ -957,6 +1007,13 @@ function Start-PASUIServerCheckPart {
         param($result)
         # One part is done. After part 1 without a problem, part 2 follows; otherwise the result is shown.
         $rows = @($result)
+        if ($S['CheckStale']) {
+            # The user left the step while the servers were checked: this result is for the lab as it was.
+            $S.CheckAccounts = $null
+            $S.Preflight = $null
+            Show-PASUIServerCheckPhase ''
+            return
+        }
         $problems = @($rows | Where-Object { $_.Passed -is [bool] -and -not $_.Passed }).Count
         if ([string]$S.CheckPhase -eq 'reach' -and -not $problems) {
             Start-PASUIServerCheckPart 'signin'
@@ -965,14 +1022,10 @@ function Start-PASUIServerCheckPart {
         $S.CheckAccounts = $null
         $S.Preflight = $rows
         Show-PASUIServerCheckPhase ''
-        if ($S.Screen -ne 'servers') {
-            return
+        if ($S.Screen -eq 'servers') {
+            # The result (the problems, or what will be installed) is at the top of the page.
+            $ui.Page.ScrollToHome()
         }
-        if ($problems) {
-            $ui.Page.ScrollToEnd()
-            return
-        }
-        Show-PASUIScreen 'review'
     } -OnFailed {
         param($failure)
         $S.CheckAccounts = $null
@@ -996,8 +1049,9 @@ function Show-PASUIServerCheckPhase {
     if ($S.Screen -eq 'servers') {
         Show-PASUIPreflight
         Show-PASUIBar
+        Show-PASUINav
         if ($Phase -eq 'plan') {
-            $ui.Page.ScrollToEnd()
+            $ui.Page.ScrollToHome()
         }
     }
 }
@@ -1011,9 +1065,8 @@ function Start-PASUIInstall {
     $accounts = Get-PASUIFormAccounts
     $S.Starting = $accounts
     Set-PASUINotice 'busy' 'Starting the installation...'
-    if ($R.ContainsKey('InstallButton')) {
-        $R['InstallButton'].IsEnabled = $false
-    }
+    # The button of the header is locked while the installation starts (Show-PASUIBar).
+    Show-PASUIBar
     Start-PASUITask -ArgumentList @($S.Configuration, $accounts.Credentials, $accounts.Secrets) -ScriptBlock {
         param($Configuration, [hashtable]$CredentialMap, [hashtable]$SecretMap)
         Install-PASLab -Configuration $Configuration -CredentialMap $CredentialMap -SecretMap $SecretMap -Confirm:$false
@@ -1023,9 +1076,7 @@ function Start-PASUIInstall {
         $accounts = $S.Starting
         $S.Starting = $null
         if ($runId -notmatch '^[0-9a-fA-F]{32}$') {
-            if ($R.ContainsKey('InstallButton')) {
-                $R['InstallButton'].IsEnabled = $true
-            }
+            Show-PASUIBar
             throw "The installation was not started: the installer returned no run id ($runId)."
         }
         # The installer process has the passwords now. The window keeps them only as protected objects, for
@@ -1035,16 +1086,14 @@ function Start-PASUIInstall {
         $S.Preflight = $null
         $S.RunPlan = @{}
         foreach ($item in @($S.Plan.Items)) {
-            $S.RunPlan[[string]$item.Id] = @{ Address = [string]$item.Address }
+            $S.RunPlan[[string]$item.Id] = @{ Address = [string]$item.Address; Name = [string]$item.Name }
         }
         Set-PASUINotice
         Open-PASUIRun $runId
     } -OnFailed {
         param($failure)
         $S.Starting = $null
-        if ($R.ContainsKey('InstallButton')) {
-            $R['InstallButton'].IsEnabled = $true
-        }
+        Show-PASUIBar
         Set-PASUINotice 'error' ('The installation was not started: ' + [string]$failure.Message)
     }
 }
@@ -1058,13 +1107,35 @@ function Open-PASUIRun {
     }
     $S.RunId = $RunId
     $S.Opening = $true
-    Start-PASUITask -TimeoutSeconds 60 -ArgumentList @($RunId) -ScriptBlock {
-        param([string]$RunId)
-        Get-PASRun -RunId $RunId -Tail 1000
+    # An installation that was not started in this window: where its servers are is read from the
+    # configuration stored with it (for the addresses in the list of servers and for "Open PVWA").
+    $needPlan = -not ($S.RunPlan -is [System.Collections.IDictionary] -and $S.RunPlan.Count)
+    Start-PASUITask -TimeoutSeconds 60 -ArgumentList @($RunId, $needPlan) -ScriptBlock {
+        param([string]$RunId, [bool]$NeedPlan)
+        $run = Get-PASRun -RunId $RunId -Tail 1000
+        $items = @()
+        $planError = ''
+        if ($NeedPlan -and $run -and [string]$run.RunDirectory) {
+            try {
+                $configuration = Import-PASLabConfiguration -Path (Join-Path ([string]$run.RunDirectory) 'config.json')
+                $items = @((Get-PASLabPlan -Configuration $configuration).Items)
+            } catch {
+                $planError = [string]$_.Exception.Message
+            }
+        }
+        @{ Run = $run; Items = $items; PlanError = $planError }
     } -OnCompleted {
         param($result)
         $S.Opening = $false
-        $S.Run = @($result)[-1]
+        $answer = @($result)[-1]
+        $S.Run = $answer.Run
+        if (@($answer.Items).Count) {
+            $S.RunPlan = @{}
+            foreach ($item in @($answer.Items)) {
+                $S.RunPlan[[string]$item.Id] = @{ Address = [string]$item.Address; Name = [string]$item.Name }
+            }
+        }
+        $planError = [string]$answer.PlanError
         # An installation started in this window is not in the list read by the start page: count it now.
         $known = @($S.Runs | Where-Object { $_ -and [string]$_.RunId -eq [string]$S.Run.RunId })
         if ($S.Run -and -not $known.Count) {
@@ -1073,6 +1144,9 @@ function Open-PASUIRun {
         $S.RunSignature = Get-PASUIRunSignature
         if ($S.Notice -and [string]$S.Notice.Kind -eq 'busy') {
             Set-PASUINotice
+        }
+        if ($planError) {
+            Set-PASUINotice 'warn' ('The addresses of the servers of this installation could not be read: ' + $planError)
         }
         Show-PASUIScreen 'run'
     } -OnFailed {
@@ -1288,6 +1362,7 @@ function Set-PASUILabFromFile {
     if ($S.VaultMode -eq 'Existing') {
         $S.ExistingVault = [string]$Configuration['vault']['address']
     }
+    Set-PASUISharedFromSlots $S
     # A lab that was saved without hardening (-SkipHardening) stays without it.
     $S.Hardening = $false
     if ($Configuration['execution'] -and $Configuration['execution'].Contains('hardening')) { $S.Hardening = [bool]$Configuration['execution']['hardening'] }
@@ -1344,7 +1419,28 @@ function Invoke-PASUIClick {
             return
         }
         '^act-new$' {
-            Show-PASUIScreen 'media'
+            Show-PASUIScreen 'lab'
+            return
+        }
+        '^more-(\w+)$' {
+            # "More options" of a page: opened or closed, and remembered for when the page is drawn again.
+            $part = 'More-' + $Matches[1]
+            if ($R.ContainsKey($part)) {
+                $open = ([string]$R[$part].Visibility -ne 'Visible')
+                $S.Open[$Matches[1]] = $open
+                $R[$part].Visibility = 'Collapsed'
+                if ($open) {
+                    $R[$part].Visibility = 'Visible'
+                }
+            }
+            return
+        }
+        '^act-open-pvwa$' {
+            # The web portal of the finished lab, in the user's browser.
+            $url = Get-PASUIPvwaUrl $S.Run $S.RunPlan
+            if ($url) {
+                Start-Process $url
+            }
             return
         }
         '^act-open$' {
@@ -1424,7 +1520,7 @@ function Invoke-PASUIClick {
             return
         }
         '^act-back$' {
-            $order = @('home', 'media', 'lab', 'servers', 'review')
+            $order = @('home', 'lab', 'media', 'servers')
             $position = [array]::IndexOf($order, [string]$S.Screen)
             if ($position -eq 1) {
                 Set-PASUINotice
@@ -1439,7 +1535,7 @@ function Invoke-PASUIClick {
             Invoke-PASUINext
             return
         }
-        '^step-(media|lab|servers|review)$' {
+        '^step-(lab|media|servers)$' {
             Set-PASUINotice
             Show-PASUIScreen $Matches[1]
             return
@@ -1475,11 +1571,14 @@ function Invoke-PASUIClick {
             return
         }
         '^act-install$' {
+            if (-not (Test-PASUIReadyToInstall $S)) {
+                throw 'Check the servers first.'
+            }
             $null = Get-PASUIFormAccounts
             $count = @(Get-PASUIServerSlots $S).Count
             $what = "This installs CyberArk on $count server(s) and applies the vendor hardening. It cannot be undone from here."
             if (-not (Test-PASUIPlanHardened $S)) {
-                $what = "This installs CyberArk on $count server(s). The servers will NOT be hardened (Advanced: Apply the vendor hardening). It cannot be undone from here."
+                $what = "This installs CyberArk on $count server(s). The servers will NOT be hardened (Lab step, More options: Apply the vendor hardening). It cannot be undone from here."
             }
             Show-PASUIConfirm 'Install the lab?' $what 'Install' { Start-PASUIInstall }
             return
@@ -1589,30 +1688,35 @@ function Export-PASUILogs {
 }
 
 function Invoke-PASUINext {
-    # Next on the bottom bar: the step must be complete, then the following screen is drawn.
+    # The button of the page header: the step must be complete, then the following screen is drawn. On the
+    # last step it checks the servers, and installs when the check passed for the entries as they are.
     switch ([string]$S.Screen) {
+        'lab' {
+            if (Show-PASUIIssues 'lab') {
+                Show-PASUIScreen 'media'
+            }
+        }
         'media' {
             # A path that is typed but not added yet is added first.
             $null = Add-PASUITypedMedia
             if (($S.Scanning -or -not $S.MediaScanned) -and @(Get-PASUIMediaPaths $S).Count) {
                 Invoke-PASUIMediaScan -Then {
                     if ($S.Screen -eq 'media' -and (Show-PASUIIssues 'media')) {
-                        Show-PASUIScreen 'lab'
+                        Show-PASUIScreen 'servers'
                     }
                 }
                 return
             }
             if (Show-PASUIIssues 'media') {
-                Show-PASUIScreen 'lab'
-            }
-        }
-        'lab' {
-            if (Show-PASUIIssues 'lab') {
                 Show-PASUIScreen 'servers'
             }
         }
         'servers' {
-            if ($S.Checking) {
+            if ($S.Checking -or $S.Starting) {
+                return
+            }
+            if (Test-PASUIReadyToInstall $S) {
+                Invoke-PASUIClick 'act-install'
                 return
             }
             if (Show-PASUIIssues 'servers') {
@@ -1625,6 +1729,13 @@ function Invoke-PASUINext {
 function Set-PASUIField {
     # A text field changed: remember what was typed. Nothing is drawn again, so the caret stays put.
     param([string]$Id, [string]$Value)
+    # The grey note over a box that may stay empty ("as above") shows only while it is empty.
+    if ($R.ContainsKey('EmptyHint-' + $Id)) {
+        $R['EmptyHint-' + $Id].Visibility = 'Visible'
+        if ($Value.Trim()) {
+            $R['EmptyHint-' + $Id].Visibility = 'Collapsed'
+        }
+    }
     switch -Regex ($Id) {
         '^f-mediapath$' {
             # Only remembered: the path counts when it is added (Add, or Next).
@@ -1646,6 +1757,16 @@ function Set-PASUIField {
         }
         '^f-existing$' {
             $S.ExistingVault = $Value
+            Update-PASUIFormIssues
+            return
+        }
+        '^all-(windows|linux)-user$' {
+            $kind = 'Windows'
+            if ($Matches[1] -eq 'linux') {
+                $kind = 'Linux'
+            }
+            $S.Shared[$kind].User = $Value
+            Update-PASUIFormIssues
             return
         }
         '^f-domainname$' {
@@ -1658,14 +1779,17 @@ function Set-PASUIField {
         }
         '^f-installer-name$' {
             $S.InstallerName = $Value
+            Reset-PASUIServerCheck
             return
         }
         '^f-vault-timezone$' {
             $S.VaultTimezone = $Value
+            Reset-PASUIServerCheck
             return
         }
         '^f-installer-company$' {
             $S.InstallerCompany = $Value
+            Reset-PASUIServerCheck
             return
         }
         '^srv-([a-z0-9]+)-name$' {
@@ -1680,7 +1804,6 @@ function Set-PASUIField {
         }
         '^srv-([a-z0-9]+)-addr$' {
             Set-PASUISlotValue $S $Matches[1] 'Address' $Value
-            $S.Preflight = $null
             Update-PASUIFormIssues
             return
         }
@@ -1688,34 +1811,9 @@ function Set-PASUIField {
 }
 
 function Set-PASUIToggle {
-    # A check box or the Advanced switch changed.
+    # A check box changed.
     param([string]$Id, [bool]$Checked)
-    if ($Id -match '^media-use-(\w+)$') {
-        if ((Test-PASUIPartIncluded $S $Matches[1]) -ne $Checked) {
-            Set-PASUIPartIncluded -State $S -Kind $Matches[1] -Include $Checked
-            Show-PASUIMediaResult
-        }
-        return
-    }
-    if ($Id -eq 'media-all') {
-        if ((Test-PASUIAllFoundIncluded $S) -ne $Checked) {
-            Set-PASUIAllFoundIncluded -State $S -Include $Checked
-            Show-PASUIMediaResult
-        }
-        return
-    }
     switch ($Id) {
-        'opt-advanced' {
-            $S.Advanced = $Checked
-            if (-not $Checked) {
-                foreach ($type in $script:PASUIComponentTypes) {
-                    if ([int]$S.Counts[$type] -gt 2) {
-                        $S.Counts[$type] = 2
-                    }
-                }
-            }
-            Show-PASUIScreen ([string]$S.Screen)
-        }
         'f-colocate' {
             if ([bool]$S.Colocate -ne $Checked) {
                 $S.Colocate = $Checked
@@ -1733,6 +1831,7 @@ function Set-PASUIToggle {
         }
         'f-hardening' {
             $S.Hardening = $Checked
+            $S.Preflight = $null
         }
         'f-eula' {
             $S.AcceptEula = $Checked
@@ -1753,15 +1852,6 @@ $ui.BtnBack.Tag = 'act-back'
 $ui.BtnNext.Tag = 'act-next'
 $ui.DialogYes.Tag = 'dlg-yes'
 $ui.DialogNo.Tag = 'dlg-no'
-$ui.OptAdvanced.Tag = 'opt-advanced'
-# Checked and Unchecked also come when Show-PASUIScreen sets the switch to what the state says: nothing to do then.
-$advancedChanged = {
-    if ([bool]$ui.OptAdvanced.IsChecked -ne [bool]$S.Advanced) {
-        Invoke-PASUISafe { Set-PASUIToggle 'opt-advanced' ([bool]$ui.OptAdvanced.IsChecked) }
-    }
-}
-$ui.OptAdvanced.Add_Checked($advancedChanged)
-$ui.OptAdvanced.Add_Unchecked($advancedChanged)
 # A narrower or wider window: the navigation shows only its icons below a width, and a page that has columns
 # draws them one under the other below another (the page is drawn again when it crosses that width).
 $script:PASUILastCompact = $false

@@ -144,7 +144,7 @@
         "AD": 1
       },
       "placement": "Dedicated DC; Vault workgroup; PVWA+CPM and PSM domain joined",
-      "entrypoint": "CLI or WPF Advanced: New domain",
+      "entrypoint": "CLI or WPF Lab step, More options: New domain",
       "faults": [
         "Normal join and hardening reboots, no synthetic failure"
       ],

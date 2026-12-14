@@ -53,47 +53,50 @@ Start-PASeasyInstall
 From the portable ZIP: double-click `Start-PASeasyInstall.cmd`.
 
 The start page lists **Your installations** (empty the first time). Press **Start a new lab**. The navigation on
-the left now shows the four steps: 1. Media, 2. Lab, 3. Servers, 4. Install. A finished step can be pressed to go
-back to it.
+the left now shows the three steps: 1. Lab, 2. Media, 3. Servers and install. A finished step can be pressed to
+go back to it.
 
 ![The start page with the buttons Start a new lab and Open a saved lab file](../assets/window/01-start.png)
 
-### 1. Media
+### 1. Lab
+
+Give the lab a name in **Name of the lab**, for example `PamLab`, and choose **New Vault**. Under
+**Components**, use **-** and **+** to set PVWA, CPM, PSM and PSMP (SSH sessions) to 1, and HTML5 Gateway and
+PTA to 0. Leave **Install CPM on the PVWA server (one server less)** ticked. The card **This lab needs** on the
+right lists the servers that follow.
+
+![The Lab step: the lab name, the Vault choice and a counter for each component](../assets/window/06-lab.png)
+
+**New Vault with DR** adds a DR Vault server, and **Vault I already have** adds components to a Vault that
+exists. An Active Directory domain and the vendor hardening are behind **More options: Active Directory,
+hardening**. See [1. Lab](../gui/lab.md).
+
+Press **Next: media**.
+
+### 2. Media
 
 Type the path of the folder with your download into **Path of a folder or a file** and press **Add**, or use
 **Choose a folder...** or **Choose files...**. Add the folder with the license the same way.
 
-The window lists every place under **Where the window looks**, with what it found there, and below it **What
-was found**: one line per part (Vault server, PACLI, PVWA, CPM, PSM, PSMP, license, ...) with
-*found* or *not found*, its version and where it lies, a check box that includes the part in the lab and
-**Change...** to use another file. When every part of the chosen lab is there, it says **Everything the chosen
-lab needs was found.** In the card **Vault keys** on the left, enter or choose the folder with your Vault keys
-(`server.key`, `recpub.key`, `rndbase.dat` and `recprv.key`, or `operator` and `master` subfolders). A new
-Vault needs them; PASeasyInstall does not generate keys.
+The window lists every place under **Where the window looks**, with what it found there, and on the right
+**What this lab needs**: one line for every part the lab you chose cannot be installed without (Vault server,
+PVWA, CPM, PSM, PSMP, ...) with *found* or *missing*, its version and where it lies. **Change...** appears on a
+line only when the part was not found or there is more than one file to choose from. When every part is there,
+it says **Everything this lab needs was found.** In the card **Vault keys** on the left, enter or choose the
+folder with your Vault keys (`server.key`, `recpub.key`, `rndbase.dat` and `recprv.key`, or `operator` and
+`master` subfolders). A new Vault needs them; PASeasyInstall does not generate keys.
 
-![The Media step with two places added and the parts that were found in them](../assets/window/04-media-sources.png)
-
-Press **Next: lab**.
-
-### 2. Lab
-
-Choose **New Vault**. Under **Components**, use **-** and **+** to set PVWA, CPM, PSM and PSMP (SSH sessions)
-to 1, and HTML5 Gateway and PTA to 0. Leave **Install CPM on the PVWA server (one server less)** ticked. Give the
-lab a name under **Name of the lab**, for example `PamLab`.
-
-![The Lab step: the Vault choice, a counter for each component, and the lab name](../assets/window/06-lab.png)
-
-Without **Advanced**, each counter goes up to 2. **New Vault with DR** adds a DR Vault server. An Active
-Directory domain and **Use existing Vault (advanced)** appear when you switch on **Advanced** at the foot of the navigation.
-See [2. Lab](../gui/lab.md).
+![The Media step with a place added and the parts the lab needs found in it](../assets/window/04-media-sources.png)
 
 Press **Next: servers**.
 
-### 3. Servers
+### 3. Servers and install
 
 The table has one line per server. Enter the **Computer name** where the window asks for one (the name the
-server already has), the **Address** and the **Password**. The **Account** is `Administrator` on Windows and
-`root` on Linux unless you change it.
+server already has) and the **Address**. The lab has several Windows servers, so their account and password are
+entered once, on the line **All Windows servers** above the table (`Administrator` unless you change it); the
+PSM for SSH server has its own account (`root`) and password on its line. A server with another account or
+password gets it on its own line.
 
 Under **Vault**, type the passwords to set for the Vault users: **Vault Administrator password** and **Vault
 Master password** (and **Vault DR user password** in a lab with a DR Vault). Because the lab has a PSM for SSH,
@@ -104,20 +107,18 @@ tick the box that accepts the CyberArk license agreement of the Linux installers
 Passwords are kept in memory only. **Save the lab file...** keeps everything else as a JSON file, so that you can
 open it later with **Open a saved lab file** on the start page.
 
-Press **Next: check the servers**. Nothing is installed yet. The window first looks whether every server
-answers, then signs in to each one and checks that it is ready. A server that does not answer, or a password
-that is wrong, is listed with the reason under **The servers are not ready.** Correct it and press **Next**
-again. When all servers pass, the window moves on by itself.
+Press **Check the servers**. Nothing is installed yet. The window first looks whether every server answers,
+then signs in to each one and checks that it is ready. A server that does not answer, or a password that is
+wrong, is listed with the reason under **The servers are not ready.** Correct it and press **Check the
+servers** again.
 
-### 4. Install
+When all servers pass, the same page says **Ready to install** and shows on top what will be installed, on
+which server, with which installer, and about how many minutes it takes. The Lab profile relaxes a few things
+on purpose (see [Made for labs](../lab-first.md)).
 
-**Review and install** lists what will be installed, on which server, with which installer, and about how
-many minutes it takes. The Lab profile relaxes a few things on purpose (see
-[Made for labs](../lab-first.md)).
+![The servers are ready: the list of what will be installed and the Install the lab button](../assets/window/12-ready.png)
 
-![The Install step: the list of what will be installed and the Install the lab button](../assets/window/12-review.png)
-
-Press **Install the lab**, then **Install** in the question that follows.
+Press **Install the lab** at the top right, then **Install** in the question that follows.
 
 ## 4. Watch it run
 
@@ -175,5 +176,5 @@ Test-PASHealth -Path .\PamLab.json -VaultCredential (Get-Credential Administrato
 
 Two instances with the same address share one server, as PVWA and CPM do here. Pass `-SecurityProfile Lab`:
 the default of `New-PASLabConfiguration` is the Secure profile, which was not tested. Each command is
-explained in [Commands](../commands/index.md). With **Advanced** switched on, the Install step of the window
-shows the commands for the lab you chose.
+explained in [Commands](../commands/index.md). When the servers are checked, **The same from PowerShell** on
+the last step of the window shows the commands for the lab you chose.

@@ -271,8 +271,23 @@ function Set-PASUIPasswordMark {
     if ($Typed) {
         $mark = 'set'
     }
+    # A server's own password box says "as above" while it is empty and the step has one account for all.
+    if ($R -is [System.Collections.IDictionary] -and $R.ContainsKey('EmptyHint-' + $Id)) {
+        $R['EmptyHint-' + $Id].Visibility = 'Visible'
+        if ($Typed) {
+            $R['EmptyHint-' + $Id].Visibility = 'Collapsed'
+        }
+    }
     if ($Id -match '^srv-([a-z0-9]+)-pass$') {
         Set-PASUISlotValue $S $Matches[1] 'Password' $mark
+        return
+    }
+    if ($Id -match '^all-(windows|linux)-pass$') {
+        $kind = 'Windows'
+        if ($Matches[1] -eq 'linux') {
+            $kind = 'Linux'
+        }
+        $S.Shared[$kind].Password = $mark
         return
     }
     if ($Id -match '^sec-(\w+)$') {

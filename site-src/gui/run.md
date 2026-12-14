@@ -22,9 +22,13 @@ the start page. The installation itself runs in its own process: close the windo
   Primary Vault to be ready.
 - **Waiting:** the component has not started yet. On a server with two components the second one waits for the
   first.
-- **Activity:** every event of the installation, the newest first: time, component, step and message. In a wide
-  window it stands on the right of the servers and is always open; in a narrow one it is under them, and
-  **Activity log** unfolds it. Folded, it shows the number of events and the latest one.
+- **Activity:** one line per step of the installation, the newest first: the time, the component, the step and
+  how it stands: *running*, *done in 42 s*, *already done, checked again*, *not needed, skipped*, or in red the
+  error text of a step that failed. A step that waits says what it waits for. In a wide window the list stands on
+  the right of the servers and is always open; in a narrow one it is under them, and **Activity log** unfolds it.
+  Its heading shows the number of events and the latest one.
+
+While an installation is open, the navigation on the left shows it instead of the three steps of a lab.
 
 PSM restarts its server several times, PTA restarts its server once after the installation, and a server that
 joins a domain restarts once. That is expected.
@@ -76,7 +80,7 @@ add it later with a new one. The Vault, the DR Vault, the domain controller and 
 out, the lab needs them; the button is then not offered. From the prompt this is
 `Resume-PASRun -RunId <id> -LeaveOut pta01`.
 
-![A lab finished without the PTA server that failed](../assets/window/21-run-left-out.png)
+![A lab finished without the PSM for SSH server that failed](../assets/window/21-run-left-out.png)
 
 If the window was closed in between, it asks for the accounts and passwords again before it continues.
 
@@ -93,20 +97,21 @@ account of the DR server and looks at the replication. It changes nothing.
 *Healthy* means every component of the lab is connected to the Vault. Otherwise *Not healthy yet* lists what is
 wrong; see [Troubleshooting](../troubleshooting/index.md#a-component-is-not-connected-in-the-lab-check).
 
-Then open the web portal at `https://<computer name of the PVWA server>/PasswordVault` and sign in as
+**Open PVWA** next to it opens the web portal in your browser, at
+`https://<computer name of the PVWA server>/PasswordVault` (point at the button to read the address). Sign in as
 `Administrator` with the Vault Administrator password. In a lab the certificate is self-signed, and the computer
-with the browser must resolve the PVWA name (a hosts entry is enough).
+with the browser must resolve the PVWA name (a hosts entry is enough). The button is there when the window knows
+the PVWA server of the installation: it started it, or it could read the lab from the files of the installation.
 
-## Advanced: PowerShell commands and Stop
+## PowerShell commands and Stop
 
-With **Advanced** on, the card **This installation from PowerShell** shows the commands for this installation,
-with its run id filled in: look at it, list what failed, continue it, stop it, save the logs. It stands under
-the servers; the activity log is unfolded.
+The line **This installation from PowerShell** under the servers unfolds the commands for this installation,
+with its run id filled in: look at it, list what failed, continue it, stop it, save the logs.
 
-![An installation with Advanced on: the card with its PowerShell commands under the servers](../assets/window/16-run-advanced.png)
+![The PowerShell commands of an installation](../assets/window/16-run-commands.png)
 
-While the installation runs, the card also has **Stop the installation**. After you confirm, the window ends the
-installation as `Stop-PASRun -RunId <run id> -Force` does.
+While the installation runs, **Stop the installation** stands below that line. After you confirm, the window
+ends the installation as `Stop-PASRun -RunId <run id> -Force` does.
 
 A step that is running on a server at that moment is not interrupted, the servers keep what was installed until
 then, and the locks on the servers stay. A stopped installation (*Stopped by you*) cannot be continued: restore the servers (for example from a snapshot)

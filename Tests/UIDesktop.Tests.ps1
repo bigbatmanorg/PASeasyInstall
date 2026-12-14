@@ -63,8 +63,8 @@ BeforeAll {
         Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Xaml
         $script:window = [Windows.Markup.XamlReader]::Parse([IO.File]::ReadAllText((Join-Path $uiRoot 'Window.xaml')))
         $script:ui = @{}
-        foreach ($name in @('Shell', 'Main', 'Nav', 'NavToggle', 'NavHome', 'BrandIcon', 'BrandText', 'NavItems', 'NavActions', 'NavAdvanced', 'NavAdvancedIcon',
-                'OptAdvanced', 'SimBadge', 'SimText', 'Content', 'TopBar', 'PageTitle', 'PageLead', 'HeadExtra', 'HeadActions', 'StatusBar',
+        foreach ($name in @('Shell', 'Main', 'Nav', 'NavToggle', 'NavHome', 'BrandIcon', 'BrandText', 'NavItems', 'NavActions',
+                'SimBadge', 'SimText', 'Content', 'TopBar', 'PageTitle', 'HeadExtra', 'HeadActions', 'StatusBar',
                 'Notice', 'NoticeIcon', 'NoticeText', 'Bar', 'BtnBack', 'BackText', 'BtnNext', 'NextBusy', 'NextText', 'NextArrow', 'BarText', 'Page', 'PageHost')) {
             $script:ui[$name] = $script:window.FindName($name)
         }
@@ -83,19 +83,31 @@ BeforeAll {
         $script:R.Clear()
         $script:ui.HeadActions.Children.Clear()
         $script:ui.HeadExtra.Content = $null
-        $script:ui.PageLead.Text = ''
         $panel = New-Object Windows.Controls.StackPanel
         switch ($Screen) {
             'home' { Add-PASUIHomePage $panel }
-            'media' { Add-PASUIMediaPage $panel }
             'lab' { Add-PASUILabPage $panel }
+            'media' { Add-PASUIMediaPage $panel }
             'servers' { Add-PASUIServersPage $panel }
-            'review' { Add-PASUIReviewPage $panel }
             'run' { Add-PASUIRunPage $panel }
         }
-        # The page header (title, line under it, its buttons) belongs to the screen as well.
+        if ($Screen -ne 'run') {
+            # Back and the button of the step, as the window draws them after the page.
+            Show-PASUIBar
+        }
+        # The page header (title, its buttons) belongs to the screen as well.
         $text = (Get-PASUIShownText $script:ui.Bar) + ' ' + (Get-PASUIShownText $panel)
         return [pscustomobject]@{ Panel = $panel; Text = $text }
+    }
+    function New-ReadyState {
+        # A lab whose servers were checked and are ready: what the Servers step shows before Install.
+        $state = New-PASUIState
+        Set-PASUIPreset $state 'starter'
+        $state.Check = @{ Valid = $true; Issues = @(); Warnings = @() }
+        $state.Configuration = @{ execution = @{ hardening = $false } }
+        $state.Plan = [pscustomobject]@{ Items = @([pscustomobject]@{ Id = 'pvwa01'; Type = 'PVWA'; Address = '192.0.2.21'; Name = 'PVWA01'; Media = 'C:\media\PVWA-Rls-v15.0.zip' }) }
+        $state.Preflight = @([pscustomobject]@{ Server = 'pvwa01'; Address = '192.0.2.21'; Check = 'Sign-in'; Passed = $true; Detail = 'signed in' })
+        return $state
     }
     function Test-PageControl {
         # Is there a control with this id on the page or in its header?
@@ -455,7 +467,10 @@ Describe 'Desktop model' {
             $number++
             Set-PASUISlotValue $state $slot.Key 'Address' "192.0.2.$number"
         }
-        (@(Get-PASUIInputIssues $state 'servers') -join ' ') | Should -Match 'Enter the password of Administrator on the Vault server'
+        # Several Windows servers share one account: its password is asked once. The one Linux server has its own line.
+        (@(Get-PASUIInputIssues $state 'servers') -join ' ') | Should -Match 'Enter the password for all Windows servers, or a password of its own for each of them'
+        @(@(Get-PASUIInputIssues $state 'servers') -match 'Windows servers').Count | Should -Be 1
+        (@(Get-PASUIInputIssues $state 'servers') -join ' ') | Should -Not -Match 'on the Vault server'
         (@(Get-PASUIInputIssues $state 'servers') -join ' ') | Should -Match 'Enter the password of root on the PSMP server'
         foreach ($slot in Get-PASUIServerSlots $state) {
             Set-PASUISlotValue $state $slot.Key 'Password' 'p'
@@ -534,13 +549,167 @@ Describe 'Desktop model' {
         @(Get-PASUIFailures $snapshot).Count | Should -Be 0
         Get-PASUIStatusText 'LeftOut' | Should -Be 'Left out'
     }
-    It 'offers one PTA, also in the advanced view' {
+    It 'offers one PTA and up to four of every other component' {
         $state = New-PASUIState
         Get-PASUIMaxCount $state 'PTA' | Should -Be 1
-        Get-PASUIMaxCount $state 'PSM' | Should -Be 2
-        $state.Advanced = $true
-        Get-PASUIMaxCount $state 'PTA' | Should -Be 1
+        Get-PASUIMaxCount $state 'PSM' | Should -Be 4
         Get-PASUIMaxCount $state 'PVWA' | Should -Be 4
+    }
+    It 'uses one account and password for all servers of a kind, unless a server has its own' {
+        $state = New-PASUIState
+        Set-PASUIPreset $state 'full'
+        $slots = @(Get-PASUIServerSlots $state)
+        $vault = $slots | Where-Object { $_.Key -eq 'vault' }
+        $psmp = $slots | Where-Object { $_.Key -eq 'psmp1' }
+        # Offered for a kind the lab has two or more servers of: here Windows, not the one Linux server.
+        @(Get-PASUISharedKinds $state) | Should -Be @('Windows')
+        Get-PASUISharedAccount $state $psmp | Should -BeNullOrEmpty
+        Get-PASUISlotValue $state $vault 'User' | Should -Be 'Administrator'
+        $state.Shared.Windows.User = ' labadmin '
+        $state.Shared.Windows.Password = 'set'
+        Get-PASUISlotValue $state $vault 'User' | Should -Be 'labadmin'
+        Get-PASUISlotValue $state $vault 'Password' | Should -Be 'set'
+        Get-PASUISlotValue $state $vault 'User' -Own | Should -Be ''
+        Get-PASUISlotValue $state $vault 'Password' -Own | Should -Be ''
+        Get-PASUISlotValue $state $psmp 'User' | Should -Be 'root'
+        Get-PASUISlotValue $state $psmp 'Password' | Should -Be ''
+        # The account goes to the installer for every server that has none of its own.
+        @(Get-PASUIInstances $state | Where-Object { $_.Type -eq 'PVWA' })[0].Username | Should -Be 'labadmin'
+        Set-PASUISlotValue $state 'psm1' 'User' 'psmadmin'
+        @(Get-PASUIInstances $state | Where-Object { $_.Type -eq 'PSM' })[0].Username | Should -Be 'psmadmin'
+        # A lab with one Windows server has nothing to share.
+        $single = New-PASUIState
+        $single.VaultMode = 'Existing'
+        foreach ($type in @($single.Counts.Keys)) {
+            $single.Counts[$type] = 0
+        }
+        $single.Counts.PVWA = 1
+        @(Get-PASUISharedKinds $single).Count | Should -Be 0
+        # The account of an existing domain is never the one of the Windows servers.
+        $state.Domain = 'Existing'
+        $domain = Get-PASUIServerSlots $state | Where-Object { $_.Key -eq 'domain' }
+        Get-PASUISharedAccount $state $domain | Should -BeNullOrEmpty
+    }
+    It 'takes the account most servers of a kind have in a lab file as the one for all of them' {
+        $state = New-PASUIState
+        Set-PASUIPreset $state 'full'
+        # As after opening a lab file: every server came with its account.
+        foreach ($slot in Get-PASUIServerSlots $state) {
+            $user = 'labadmin'
+            if ($slot.Os -eq 'Linux') {
+                $user = 'root'
+            }
+            Set-PASUISlotValue $state $slot.Key 'User' $user
+        }
+        Set-PASUISlotValue $state 'psm1' 'User' 'psmadmin'
+        Set-PASUISharedFromSlots $state
+        $state.Shared.Windows.User | Should -Be 'labadmin'
+        $vault = Get-PASUIServerSlots $state | Where-Object { $_.Key -eq 'vault' }
+        $psm = Get-PASUIServerSlots $state | Where-Object { $_.Key -eq 'psm1' }
+        Get-PASUISlotValue $state $vault 'User' -Own | Should -Be ''
+        Get-PASUISlotValue $state $psm 'User' -Own | Should -Be 'psmadmin'
+        # Now the line for all servers decides: changing it changes every server without an account of its own.
+        $state.Shared.Windows.User = 'other'
+        Get-PASUISlotValue $state $vault 'User' | Should -Be 'other'
+        Get-PASUISlotValue $state $psm 'User' | Should -Be 'psmadmin'
+        # The one Linux server has nothing to share and keeps its line.
+        $psmp = Get-PASUIServerSlots $state | Where-Object { $_.Key -eq 'psmp1' }
+        Get-PASUISlotValue $state $psmp 'User' -Own | Should -Be 'root'
+    }
+    It 'can install only when the plan is valid and the server check passed for the entries as they are' {
+        $state = New-ReadyState
+        Test-PASUIReadyToInstall $state | Should -BeTrue
+        $state.Checking = $true
+        Test-PASUIReadyToInstall $state | Should -BeFalse
+        $state.Checking = $false
+        $state.Preflight = $null
+        Test-PASUIReadyToInstall $state | Should -BeFalse
+        $state = New-ReadyState
+        $state.Preflight += [pscustomobject]@{ Server = 'psm01'; Address = '192.0.2.22'; Check = 'TCP port 5986'; Passed = $false; Detail = 'no answer' }
+        Test-PASUIReadyToInstall $state | Should -BeFalse
+        $state = New-ReadyState
+        $state.Check.Valid = $false
+        Test-PASUIReadyToInstall $state | Should -BeFalse
+        $state = New-ReadyState
+        $state.Configuration = $null
+        Test-PASUIReadyToInstall $state | Should -BeFalse
+    }
+    It 'shows the activity as one line per step with how it ended and how long it took' {
+        $at = { param([int]$Second) '2026-12-14T10:00:{0:00}Z' -f $Second }
+        $events = @(
+            [pscustomobject]@{ TimestampUtc = (& $at 0); Component = 'controller'; Stage = ''; Event = 'RunStarted'; Level = 'Information'; Status = ''; Message = 'started' }
+            [pscustomobject]@{ TimestampUtc = (& $at 1); Component = 'pvwa01'; Stage = 'install'; Event = 'TaskStarted'; Level = 'Information'; Status = ''; Message = 'install started' }
+            [pscustomobject]@{ TimestampUtc = (& $at 2); Component = 'psm01'; Stage = 'install'; Event = 'TaskStarted'; Level = 'Information'; Status = ''; Message = 'install started' }
+            [pscustomobject]@{ TimestampUtc = (& $at 43); Component = 'pvwa01'; Stage = 'install'; Event = 'TaskCompleted'; Level = 'Information'; Status = 'Succeeded'; Message = 'install completed' }
+            [pscustomobject]@{ TimestampUtc = (& $at 50); Component = 'psm01'; Stage = 'install'; Event = 'TaskFailed'; Level = 'Error'; Status = 'Failed'; Message = 'exit code 3' }
+            [pscustomobject]@{ TimestampUtc = (& $at 55); Component = 'pvwa01'; Stage = 'verify'; Event = 'TaskStarted'; Level = 'Information'; Status = ''; Message = 'verify started' }
+            [pscustomobject]@{ TimestampUtc = (& $at 56); Component = 'cpm01'; Stage = 'install'; Event = 'TaskRevalidated'; Level = 'Information'; Status = 'Succeeded'; Message = 'checked' }
+        )
+        $rows = @(Get-PASUIActivityRows $events)
+        # Seven events, five lines: a step and its end are one line. Newest first.
+        $rows.Count | Should -Be 5
+        $rows[0].Message | Should -Be 'already done, checked again'
+        $rows[1].Message | Should -Be 'running'
+        $rows[1].Kind | Should -Be 'run'
+        $rows[2].Component | Should -Be 'psm01'
+        $rows[2].Kind | Should -Be 'bad'
+        $rows[2].Message | Should -Be 'exit code 3'
+        $rows[3].Component | Should -Be 'pvwa01'
+        $rows[3].Kind | Should -Be 'ok'
+        $rows[3].Message | Should -Be 'done in 42 s'
+        $rows[3].Step | Should -Be (Get-PASUIStageText 'install')
+        $rows[4].Message | Should -Be 'started'
+        # A step that is tried again gets a line of its own; the failed try stays.
+        $again = $events + @(
+            [pscustomobject]@{ TimestampUtc = '2026-12-14T10:02:00Z'; Component = 'psm01'; Stage = 'install'; Event = 'TaskStarted'; Level = 'Information'; Status = ''; Message = 'install started' }
+            [pscustomobject]@{ TimestampUtc = '2026-12-14T10:04:05Z'; Component = 'psm01'; Stage = 'install'; Event = 'TaskCompleted'; Level = 'Information'; Status = 'Succeeded'; Message = 'install completed' })
+        $rows = @(Get-PASUIActivityRows $again)
+        $rows[0].Message | Should -Be 'done in 2 min 05 s'
+        @($rows | Where-Object { $_.Component -eq 'psm01' }).Count | Should -Be 2
+        @(Get-PASUIActivityRows $again -Limit 2).Count | Should -Be 2
+        # A step whose result is unclear ends its line; it does not stay "running".
+        $unclear = @(
+            [pscustomobject]@{ TimestampUtc = (& $at 1); Component = 'psmp01'; Stage = 'install'; Event = 'TaskStarted'; Level = 'Information'; Status = ''; Message = 'install started' }
+            [pscustomobject]@{ TimestampUtc = (& $at 9); Component = 'psmp01'; Stage = 'install'; Event = 'TaskUnknown'; Level = 'Error'; Status = 'Unknown'; Message = 'the connection was lost' })
+        $rows = @(Get-PASUIActivityRows $unclear)
+        $rows.Count | Should -Be 1
+        $rows[0].Kind | Should -Be 'bad'
+        $rows[0].Message | Should -Be 'the connection was lost'
+        # A step that is not needed reports "skipped" and then "completed": one line, not two.
+        $notNeeded = @(
+            [pscustomobject]@{ TimestampUtc = (& $at 1); Component = 'cpm01'; Stage = 'certificate'; Event = 'TaskStarted'; Level = 'Information'; Status = ''; Message = 'started' }
+            [pscustomobject]@{ TimestampUtc = (& $at 2); Component = 'cpm01'; Stage = 'certificate'; Event = 'TaskSkipped'; Level = 'Information'; Status = 'Skipped'; Message = 'skipped' }
+            [pscustomobject]@{ TimestampUtc = (& $at 2); Component = 'cpm01'; Stage = 'certificate'; Event = 'TaskCompleted'; Level = 'Information'; Status = 'Succeeded'; Message = 'completed' })
+        $rows = @(Get-PASUIActivityRows $notNeeded)
+        $rows.Count | Should -Be 1
+        $rows[0].Message | Should -Be 'not needed, skipped'
+        @(Get-PASUIActivityRows @()).Count | Should -Be 0
+    }
+    It 'knows the address of the web portal of a finished lab, under the name PVWA was installed with' {
+        $run = [pscustomobject]@{
+            Status = 'Succeeded'
+            Components = @(
+                [pscustomobject]@{ Id = 'pvwa01'; Type = 'PVWA'; Status = 'Succeeded'; Message = '' }
+                [pscustomobject]@{ Id = 'psm01'; Type = 'PSM'; Status = 'Succeeded'; Message = '' })
+        }
+        Get-PASUIPvwaUrl $run @{ pvwa01 = @{ Address = '192.0.2.21'; Name = 'PVWA01' } } | Should -Be 'https://PVWA01/PasswordVault'
+        Get-PASUIPvwaUrl $run @{ pvwa01 = @{ Address = '192.0.2.21'; Name = '' } } | Should -Be 'https://192.0.2.21/PasswordVault'
+        # Unknown where it is, a name that is no host name, no PVWA, or a PVWA that did not finish: no address.
+        Get-PASUIPvwaUrl $run @{} | Should -Be ''
+        Get-PASUIPvwaUrl $run @{ pvwa01 = @{ Address = 'x y'; Name = 'a/b' } } | Should -Be ''
+        Get-PASUIPvwaUrl $null @{} | Should -Be ''
+        $run.Components[0].Status = 'Failed'
+        Get-PASUIPvwaUrl $run @{ pvwa01 = @{ Address = '192.0.2.21'; Name = 'PVWA01' } } | Should -Be ''
+    }
+    It 'keeps "More options" as the user left it, and opens it by itself when it holds a choice' {
+        $state = New-PASUIState
+        Test-PASUIFoldOpen $state 'lab' | Should -BeFalse
+        Test-PASUIFoldOpen $state 'lab' $true | Should -BeTrue
+        $state.Open['lab'] = $false
+        Test-PASUIFoldOpen $state 'lab' $true | Should -BeFalse
+        $state.Open['lab'] = $true
+        Test-PASUIFoldOpen $state 'lab' | Should -BeTrue
+        Test-PASUIFoldOpen $state 'servers' | Should -BeFalse
     }
     It 'reads the media from every folder and file that was added, and from the path that is typed' {
         $state = New-PASUIState
@@ -574,31 +743,43 @@ Describe 'Desktop model' {
         $sources[1].Labels -join ',' | Should -Match 'license'
         @($sources | Where-Object { $_.Missing }).Count | Should -Be 0
     }
-    It 'includes or leaves out a part with its check box, and every found part with one box' {
+    It 'knows which media the chosen lab needs, and lists that first' {
         $state = New-PASUIState
         $state.MediaItems = @(Get-PASMediaInventory -Path @($media))
         $state.MediaSelection = Get-PASMediaSelection -Inventory $state.MediaItems 3>$null
         $state.MediaScanned = $true
-        Test-PASUIAllFoundIncluded $state | Should -BeFalse
-        Set-PASUIAllFoundIncluded -State $state -Include $true
-        foreach ($kind in @('Vault', 'DR', 'PVWA', 'CPM', 'PSM', 'PSMP')) { Test-PASUIPartIncluded $state $kind | Should -BeTrue }
-        $state.VaultMode | Should -Be 'PrimaryDR'
-        Test-PASUIAllFoundIncluded $state | Should -BeTrue
-        Set-PASUIPartIncluded -State $state -Kind 'DR' -Include $false
-        $state.VaultMode | Should -Be 'Primary'
-        Set-PASUIPartIncluded -State $state -Kind 'PSMP' -Include $false
-        $state.Counts.PSMP | Should -Be 0
-        # A count above one stays when the part stays in.
-        $state.Counts.PVWA = 2
-        Set-PASUIPartIncluded -State $state -Kind 'PVWA' -Include $true
-        $state.Counts.PVWA | Should -Be 2
-        Set-PASUIPartIncluded -State $state -Kind 'Vault' -Include $false
-        $state.VaultMode | Should -Be 'Existing'
+        $state.VaultMode = 'Existing'
+        foreach ($type in @($state.Counts.Keys)) {
+            $state.Counts[$type] = 0
+        }
+        $state.Counts.PVWA = 1
+        @(Get-PASUIMediaNeeds $state) | Should -Be @('PVWA')
+        $state.VaultMode = 'PrimaryDR'
+        @(Get-PASUIMediaNeeds $state) | Should -Be @('Vault', 'DR', 'PVWA')
+        # PTA needs the PSMP package (the package signing key), the HTML5 Gateway needs PACLI.
+        $state.Counts.PTA = 1
+        @(Get-PASUIMediaNeeds $state) | Should -Contain 'PSMP'
+        $state.Counts.PTA = 0
+        $state.Counts.HTML5GW = 1
+        @(Get-PASUIMediaNeeds $state) | Should -Contain 'PACLI'
+        @(Get-PASUIMissingMedia $state) -join ',' | Should -Match 'HTML5'
+        $state.Counts.HTML5GW = 0
+        $state.VaultMode = 'Existing'
         $rows = @(Get-PASUIMediaRows $state)
-        ($rows | Where-Object Kind -eq 'PVWA').Part | Should -BeTrue
-        ($rows | Where-Object Kind -eq 'PVWA').Included | Should -BeTrue
-        ($rows | Where-Object Kind -eq 'PACLI').Part | Should -BeFalse
+        $rows[0].Kind | Should -Be 'PVWA'
+        $rows[0].Needed | Should -BeTrue
+        ($rows | Where-Object Kind -eq 'CPM').Needed | Should -BeFalse
+        @($rows | Where-Object { $_.Damaged }).Count | Should -Be 0
         @($rows | Where-Object Kind -eq 'RecoveryKey').Count | Should -Be 0
+        # A part found in one file has nothing to choose from; the same file found twice is no choice either.
+        # A second, different file for the part is one.
+        $single = @($rows | Where-Object { $_.Found -and -not $_.Choice -and @($state.MediaItems | Where-Object Component -eq $_.Kind).Count -eq 1 })
+        $single.Count | Should -BeGreaterThan 0
+        $kind = [string]$single[0].Kind
+        $state.MediaItems += @($state.MediaItems | Where-Object Component -eq $kind)[0]
+        (Get-PASUIMediaRows $state | Where-Object Kind -eq $kind).Choice | Should -BeFalse
+        $state.MediaItems += [pscustomobject]@{ Component = $kind; Name = 'Other-Rls-v14.0.zip'; Version = '14.0'; Path = 'C:\other\Other-Rls-v14.0.zip'; Entry = '' }
+        (Get-PASUIMediaRows $state | Where-Object Kind -eq $kind).Choice | Should -BeTrue
     }
     It 'keeps a file chosen by hand over what a later scan finds, until "Use found"' {
         $state = New-PASUIState
@@ -628,33 +809,45 @@ Describe 'Desktop model' {
         $item.Path | Should -Be $file
         { New-PASUIManualMediaItem -Kind 'Vault' -Path (Join-Path $TestDrive 'nothing.zip') } | Should -Throw '*Not found*'
     }
-    It 'lets the media step pass without keys (the Vault is chosen later) but refuses a keys folder that does not exist' {
+    It 'asks a new Vault for its keys folder on the media step, and refuses one that does not exist' {
+        # The lab is chosen before the media: the media step knows that the Vault is new.
         $state = New-PASUIState
         $null = Add-PASUIMediaSource -State $state -Paths @($media)
         $state.MediaItems = @(Get-PASMediaInventory -Path @($media))
+        $state.MediaSelection = Get-PASMediaSelection -Inventory $state.MediaItems 3>$null
         $state.MediaScanned = $true
         $state.VaultMode | Should -Not -Be 'Existing'
-        @(Get-PASUIInputIssues $state 'media').Count | Should -Be 0
+        @(Get-PASUIInputIssues $state 'media') | Should -Contain 'A new Vault needs your Vault keys: enter their folder.'
+        @(Get-PASUIInputIssues $state 'lab') -join ' ' | Should -Not -Match 'Vault keys'
         $state.KeysFolder = Join-Path $TestDrive 'no-such-keys'
         @(Get-PASUIInputIssues $state 'media') -join ' ' | Should -Match 'does not exist'
         $state.KeysFolder = $script:keys
         @(Get-PASUIInputIssues $state 'media').Count | Should -Be 0
+        Get-PASUICommandText $state | Should -Match ([regex]::Escape("-KeysFolder '" + $script:keys + "'"))
     }
-    It 'blocks a new Vault on the lab step until the keys folder is given, and passes it to the installer command' {
+    It 'stops on the media step while something the chosen lab needs was not found' {
         $state = New-PASUIState
         $null = Add-PASUIMediaSource -State $state -Paths @($media)
         $state.MediaItems = @(Get-PASMediaInventory -Path @($media))
+        $state.MediaSelection = Get-PASMediaSelection -Inventory $state.MediaItems 3>$null
         $state.MediaScanned = $true
-        $state.VaultMode | Should -Not -Be 'Existing'
-        @(Get-PASUIInputIssues $state 'lab') | Should -Contain 'A new Vault needs your Vault keys: enter their folder on the Media step.'
         $state.KeysFolder = $script:keys
-        @(Get-PASUIInputIssues $state 'lab') -join ' ' | Should -Not -Match 'Vault keys'
-        Get-PASUICommandText $state | Should -Match ([regex]::Escape("-KeysFolder '" + $script:keys + "'"))
+        @(Get-PASUIInputIssues $state 'media').Count | Should -Be 0
+        # This media has no PTA installer: a lab with PTA cannot go on, and the lab step no longer says so
+        # (the media comes after it).
+        $state.Counts.PTA = 1
+        $issues = @(Get-PASUIInputIssues $state 'media')
+        $issues.Count | Should -Be 1
+        $issues[0] | Should -Match '^Not found for this lab: .*PTA'
+        @(Get-PASUIInputIssues $state 'lab') -join ' ' | Should -Not -Match 'installer|media'
+        $state.Counts.PTA = 0
+        @(Get-PASUIInputIssues $state 'media').Count | Should -Be 0
     }
     It 'asks for no keys folder when the lab uses an existing Vault' {
         $state = New-PASUIState
         $null = Add-PASUIMediaSource -State $state -Paths @($media)
         $state.MediaItems = @(Get-PASMediaInventory -Path @($media))
+        $state.MediaSelection = Get-PASMediaSelection -Inventory $state.MediaItems 3>$null
         $state.MediaScanned = $true
         $state.VaultMode = 'Existing'
         @(Get-PASUIInputIssues $state 'media').Count | Should -Be 0
@@ -749,7 +942,7 @@ Describe 'Desktop screens' {
         $page.Text | Should -Match 'The installation stopped'
         Test-PageControl $page 'act-retry' | Should -BeTrue
         Test-PageControl $page 'act-health' | Should -BeFalse
-        (Get-TestPage $state 'lab').Text | Should -Match 'Choose the lab components'
+        (Get-TestPage $state 'lab').Text | Should -Match 'What should the lab have'
     }
     It 'offers to continue, not to run the step again, when the result of a step is unclear' {
         # Lab run 5a508807: lost connectivity made install Unknown after the installer had finished.
@@ -768,24 +961,45 @@ Describe 'Desktop screens' {
         [object]::ReferenceEquals($resume.Style, $script:window.Resources['Primary']) | Should -BeTrue
         [object]::ReferenceEquals($retry.Style, $script:window.Resources['Primary']) | Should -BeFalse
     }
-    It 'shows a check box and "Change..." for every part of the media, and the keys folder box' {
+    It 'lists on the media step what the chosen lab needs, with no box to tick, and "Change..." only where there is a choice or a problem' {
         $state = New-PASUIState
         $null = Add-PASUIMediaSource -State $state -Paths @($media)
+        # Before anything is added, the step says what this lab needs.
+        (Get-TestPage $state 'media').Text | Should -Match 'This lab needs: Vault server, PVWA'
         $state.MediaItems = @(Get-PASMediaInventory -Path @($media))
         $state.MediaSelection = Get-PASMediaSelection -Inventory $state.MediaItems 3>$null
         $state.MediaScanned = $true
         $page = Get-TestPage $state 'media'
-        foreach ($id in @('media-all', 'media-use-Vault', 'media-use-PVWA', 'act-media-change-License', 'f-keysfolder', 'act-keys-browse')) {
+        $page.Text | Should -Match 'What this lab needs'
+        $page.Text | Should -Match 'Everything this lab needs was found'
+        foreach ($id in @('f-keysfolder', 'act-keys-browse')) {
             Test-PageControl $page $id | Should -BeTrue
         }
-        foreach ($id in @('media-use-PACLI', 'act-media-change-KeyGen', 'keys-Generate', 'keys-Operator')) {
-            Test-PageControl $page $id | Should -BeFalse
+        # The Lab step decides what the lab has: nothing is ticked here. One good file per part: nothing to change.
+        foreach ($id in @('media-all', 'media-use-Vault', 'media-use-PVWA', 'act-media-change-CPM', 'act-media-change-License', 'act-media-change-KeyGen', 'keys-Generate', 'keys-Operator')) {
+            Test-PageControl $page $id | Should -BeFalse -Because $id
         }
         $page.Text | Should -Not -Match 'PAKeyGen|PA Key Gen|Key generator'
-        $state.MediaEditing = 'License'
+        # A part the lab does not have is not a row; it is named in one line under the list.
+        $state.Counts.PSMP | Should -Be 0
+        $page.Text | Should -Match 'Also found, not part of this lab: [^.]*PSMP'
+        # A part the lab needs and the media does not hold: marked, with "Change..." to point at its file.
+        $state.Counts.PTA = 1
+        $page = Get-TestPage $state 'media'
+        $page.Text | Should -Match 'missing'
+        $page.Text | Should -Match 'Not found for this lab:'
+        Test-PageControl $page 'act-media-change-PTA' | Should -BeTrue
+        $state.Counts.PTA = 0
+        # Two different files for one part: the row offers the choice.
+        $state.MediaItems += [pscustomobject]@{ Component = 'CPM'; Name = 'CPM-Rls-v14.0.zip'; Version = '14.0'; Path = 'C:\other\CPM-Rls-v14.0.zip'; Entry = '' }
+        $page = Get-TestPage $state 'media'
+        Test-PageControl $page 'act-media-change-CPM' | Should -BeTrue
+        Test-PageControl $page 'act-media-change-PSM' | Should -BeFalse
+        $state.MediaEditing = 'CPM'
         $page = Get-TestPage $state 'media'
         Test-PageControl $page 'f-media-override' | Should -BeTrue
         Test-PageControl $page 'act-media-pick-folder' | Should -BeFalse
+        # The keys are asked for a new Vault only.
         $state.VaultMode = 'Existing'
         $page = Get-TestPage $state 'media'
         Test-PageControl $page 'f-keysfolder' | Should -BeFalse
@@ -796,12 +1010,12 @@ Describe 'Desktop screens' {
         $state.MediaItems = @(Get-PASMediaInventory -Path @($media))
         $state.MediaSelection = Get-PASMediaSelection -Inventory $state.MediaItems 3>$null
         $state.MediaScanned = $true
-        $item = New-PASUIManualMediaItem -Kind 'PACLI' -Path $media -Items @([pscustomobject]@{ Component = 'PACLI'; Name = 'PACLI-Rls-v14.2.zip'; Version = '14.2'; Path = $media })
-        Set-PASUIManualMedia -State $state -Kind 'PACLI' -Item $item
+        $item = New-PASUIManualMediaItem -Kind 'PVWA' -Path $media -Items @([pscustomobject]@{ Component = 'PVWA'; Name = 'PVWA-Rls-v14.2.zip'; Version = '14.2'; Path = $media })
+        Set-PASUIManualMedia -State $state -Kind 'PVWA' -Item $item
         $page = Get-TestPage $state 'media'
         $page.Text | Should -Match 'your choice'
-        $auto = Find-PASUIControl $page.Panel 'act-media-auto-PACLI'
-        $change = Find-PASUIControl $page.Panel 'act-media-change-PACLI'
+        $auto = Find-PASUIControl $page.Panel 'act-media-auto-PVWA'
+        $change = Find-PASUIControl $page.Panel 'act-media-change-PVWA'
         $auto | Should -Not -BeNullOrEmpty
         $change | Should -Not -BeNullOrEmpty
         $auto.Parent | Should -Be $change.Parent
@@ -816,41 +1030,151 @@ Describe 'Desktop screens' {
         $state.MediaScanned = $true
         (Get-TestPage $state 'media').Text | Should -Match ([regex]::Escape('In Deep\Folder: This path is 300 characters long.'))
     }
-    It 'shows the problems and no Install button when the plan is not valid' {
-        $state = New-PASUIState
+    It 'checks the servers first: the last step shows no summary and its button does not install before the check passed' {
+        $state = New-ReadyState
+        $state.Preflight = $null
+        $page = Get-TestPage $state 'servers'
+        $page.Text | Should -Match 'Which servers\?'
+        $page.Text | Should -Not -Match 'What will be installed'
+        $script:ui.NextText.Text | Should -Be 'Check the servers'
+        # A plan that is not valid cannot be installed, whatever the check said.
+        $state = New-ReadyState
         $state.Check = @{ Valid = $false; Issues = @('Vault media file is Missing'); Warnings = @() }
-        $page = Get-TestPage $state 'review'
-        $page.Text | Should -Match 'Vault media file is Missing'
-        Test-PageControl $page 'act-install' | Should -BeFalse
+        $page = Get-TestPage $state 'servers'
+        $page.Text | Should -Not -Match 'What will be installed'
+        $script:ui.NextText.Text | Should -Be 'Check the servers'
+        # A server with a problem: the problem, no summary, and the button still checks.
+        $state = New-ReadyState
+        $state.Preflight += [pscustomobject]@{ Server = 'psm01'; Address = '192.0.2.22'; Check = 'TCP port 5986'; Passed = $false; Detail = 'did not answer' }
+        $page = Get-TestPage $state 'servers'
+        $page.Text | Should -Match 'The servers are not ready'
+        $page.Text | Should -Not -Match 'What will be installed'
+        $script:ui.NextText.Text | Should -Be 'Check the servers'
     }
-    It 'shows no notes of the plan check on the review page, only what must be corrected' {
-        $state = New-PASUIState
-        $state.Check = @{ Valid = $true; Issues = @(); Warnings = @('Existing Vault configured; no new primary Vault will be installed') }
-        $page = Get-TestPage $state 'review'
+    It 'shows what will be installed on the same page once the server check passed, and its button installs' {
+        $state = New-ReadyState
+        $state.Check.Warnings = @('Existing Vault configured; no new primary Vault will be installed')
+        $page = Get-TestPage $state 'servers'
+        $page.Text | Should -Match 'Ready to install'
+        $page.Text | Should -Match 'The servers are ready\. Nothing has been changed on them yet'
+        $page.Text | Should -Match 'What will be installed'
+        $page.Text | Should -Match '192\.0\.2\.21'
+        $page.Text | Should -Match 'PVWA-Rls-v15\.0\.zip'
+        $page.Text | Should -Match 'Takes\s+about \d+ minutes'
+        $script:ui.NextText.Text | Should -Be 'Install the lab'
+        $script:ui.BtnNext.IsEnabled | Should -BeTrue
+        # The form is still there: an entry can be corrected without going back.
+        Test-PageControl $page 'srv-pvwa1-addr' | Should -BeTrue
+        # The notes of the plan check are not shown, only what must be corrected.
         $page.Text | Should -Not -Match 'Existing Vault configured'
-        $page.Text | Should -Not -Match 'shortcut'
+        # The PowerShell commands and every single check are there, behind a button each.
+        $page.Text | Should -Not -Match 'New-PASLabConfiguration'
+        $script:R['More-commands'].Visibility | Should -Be 'Collapsed'
+        $script:R['More-checks'].Visibility | Should -Be 'Collapsed'
+        Test-PageControl $page 'more-commands' | Should -BeTrue
+        $state.Open['commands'] = $true
+        (Get-TestPage $state 'servers').Text | Should -Match 'New-PASLabConfiguration'
+        # While the installation is being started the button is locked.
+        $state.Starting = @{}
+        Show-PASUIBar
+        $script:ui.BtnNext.IsEnabled | Should -BeFalse
+        # There is no fourth step and no page of its own for the review.
+        @(Get-PASUIFlowSteps | ForEach-Object { $_.Id }) | Should -Be @('lab', 'media', 'servers')
     }
-    It 'keeps advanced settings out of the simple view' {
+    It 'keeps what most labs never need behind "More options" on the page it belongs to' {
         $state = New-PASUIState
         Set-PASUIPreset $state 'standard'
-        Test-PageControl (Get-TestPage $state 'servers') 'f-hardening' | Should -BeFalse
-        $state.Advanced = $true
-        Test-PageControl (Get-TestPage $state 'servers') 'f-hardening' | Should -BeTrue
-        # 3.0: no address of this computer is asked, not even in the Advanced view.
-        Test-PageControl (Get-TestPage $state 'servers') 'f-controller' | Should -BeFalse
+        # The Lab step: the domain and the vendor hardening. Closed while both are the default.
+        $page = Get-TestPage $state 'lab'
+        $script:R['More-lab'].Visibility | Should -Be 'Collapsed'
+        $page.Text | Should -Not -Match 'Apply the vendor hardening'
+        $page.Text | Should -Match 'More options: Active Directory, hardening'
+        Test-PageControl $page 'more-lab' | Should -BeTrue
+        Test-PageControl $page 'f-hardening' | Should -BeFalse
+        # Opened, it holds both, and stays open when the page is drawn again.
+        $state.Open['lab'] = $true
+        $page = Get-TestPage $state 'lab'
+        foreach ($id in 'f-hardening', 'domain-None', 'domain-New', 'domain-Existing') {
+            Test-PageControl $page $id | Should -BeTrue -Because $id
+        }
+        $state.Open.Remove('lab')
+        # A choice that was made is never hidden: the part is open by itself.
+        $state.Hardening = $true
+        $page = Get-TestPage $state 'lab'
+        $script:R['More-lab'].Visibility | Should -Be 'Visible'
+        $page.Text | Should -Match 'Apply the vendor hardening'
+        # The Servers step has no hardening choice any more, and asks for no address of this computer.
+        $page = Get-TestPage $state 'servers'
+        Test-PageControl $page 'f-hardening' | Should -BeFalse
+        Test-PageControl $page 'f-controller' | Should -BeFalse
+        # There is no Advanced switch anywhere.
+        $script:window.FindName('OptAdvanced') | Should -BeNullOrEmpty
+        $state.ContainsKey('Advanced') | Should -BeFalse
     }
-    It 'lists the four steps in the navigation once a lab is started, and lets only the reached ones be pressed' {
+    It 'shows one compact row per component on the Lab step, with the name of the lab on top' {
+        $state = New-PASUIState
+        $page = Get-TestPage $state 'lab'
+        foreach ($type in 'PVWA', 'CPM', 'PSM', 'PSMP', 'HTML5GW', 'PTA') {
+            Test-PageControl $page "cnt-$type-inc" | Should -BeTrue -Because $type
+            Test-PageControl $page "cnt-$type-dec" | Should -BeTrue -Because $type
+        }
+        $page.Text | Should -Match 'PVWA Web portal'
+        $page.Text | Should -Match 'PTA Threat analytics \(one per lab\)'
+        # The name is the first thing on the page, before the Vault and the components.
+        $page.Text.IndexOf('Name of the lab') | Should -BeLessThan $page.Text.IndexOf('Components')
+        # A component that is not in the lab cannot go below none; PTA stops at one.
+        $state.Counts.PSMP = 0
+        $state.Counts.PTA = 1
+        $page = Get-TestPage $state 'lab'
+        (Find-PASUIControl $page.Panel 'cnt-PSMP-dec').IsEnabled | Should -BeFalse
+        (Find-PASUIControl $page.Panel 'cnt-PSMP-inc').IsEnabled | Should -BeTrue
+        (Find-PASUIControl $page.Panel 'cnt-PTA-inc').IsEnabled | Should -BeFalse
+        # The Vault that exists already is one of the three choices, not a hidden option.
+        Test-PageControl $page 'vault-Existing' | Should -BeTrue
+    }
+    It 'lists the three steps in the navigation once a lab is started, and lets only the reached ones be pressed' {
         $script:S = New-PASUIState
         Show-PASUINav
         @($script:ui.NavItems.Children | Where-Object { [string]$_.Uid -like 'step-*' }).Count | Should -Be 0
         (Find-PASUIControl $script:ui.NavItems 'nav-installations') | Should -Not -BeNullOrEmpty
-        $script:S.Screen = 'servers'
+        $script:S.Screen = 'media'
         Show-PASUINav
         $steps = @($script:ui.NavItems.Children | Where-Object { [string]$_.Uid -like 'step-*' })
-        ($steps | ForEach-Object { [string]$_.Uid }) -join ',' | Should -Be 'step-media,step-lab,step-servers,step-review'
-        # The steps reached so far can be pressed; the ones ahead cannot.
-        ($steps | ForEach-Object { [string]$_.IsEnabled }) -join ',' | Should -Be 'True,True,True,False'
+        ($steps | ForEach-Object { [string]$_.Uid }) -join ',' | Should -Be 'step-lab,step-media,step-servers'
+        # The steps reached so far can be pressed; the one ahead cannot.
+        ($steps | ForEach-Object { [string]$_.IsEnabled }) -join ',' | Should -Be 'True,True,False'
         (Find-PASUIControl $script:ui.NavActions 'act-save').IsEnabled | Should -BeTrue
+        # While an installation is open, the steps of the lab are not listed.
+        $script:S.Screen = 'run'
+        Show-PASUINav
+        @($script:ui.NavItems.Children | Where-Object { [string]$_.Uid -like 'step-*' }).Count | Should -Be 0
+        $script:S.Screen = 'home'
+        Show-PASUINav
+        @($script:ui.NavItems.Children | Where-Object { [string]$_.Uid -like 'step-*' }).Count | Should -Be 3
+    }
+    It 'offers to open PVWA when the lab is installed and the window knows where it is' {
+        $state = New-PASUIState
+        $state.Run = [pscustomobject]@{
+            RunId = ('c' * 32); Name = 'lab'; Status = 'Succeeded'; Message = ''
+            Components = @([pscustomobject]@{ Id = 'pvwa01'; Type = 'PVWA'; Status = 'Succeeded'; Message = '' })
+            Events = @()
+        }
+        $state.RunPlan = @{ pvwa01 = @{ Address = '192.0.2.21'; Name = 'PVWA01' } }
+        $page = Get-TestPage $state 'run'
+        Test-PageControl $page 'act-health' | Should -BeTrue
+        $open = Find-PASUIControl $page.Panel 'act-open-pvwa'
+        $open | Should -Not -BeNullOrEmpty
+        [string]$open.ToolTip | Should -Match ([regex]::Escape('https://PVWA01/PasswordVault'))
+        $state.RunPlan = @{}
+        Test-PageControl (Get-TestPage $state 'run') 'act-open-pvwa' | Should -BeFalse
+        # The commands for this installation are behind a button, whatever the state of the run.
+        $page = Get-TestPage $state 'run'
+        Test-PageControl $page 'more-run' | Should -BeTrue
+        $script:R['More-run'].Visibility | Should -Be 'Collapsed'
+        $page.Text | Should -Not -Match 'Resume-PASRun'
+        Test-PageControl $page 'act-stop' | Should -BeFalse
+        $state.Run.Status = 'Running'
+        Test-PageControl (Get-TestPage $state 'run') 'act-stop' | Should -BeTrue
     }
     It 'shows only the icons of the navigation when it is collapsed, with the names as tooltips' {
         $script:S = New-PASUIState
@@ -905,31 +1229,32 @@ Describe 'Desktop screens' {
         $page.Text | Should -Match 'Try this step again'
         ([regex]::Matches($page.Text, 'Steps that are finished are not repeated')).Count | Should -Be 1
     }
-    It 'tells on the review page what the planned lab does, not what the tick box says now' {
+    It 'tells in the summary what the planned lab does, not what the tick box says now' {
         # The tick box can change after the lab was planned; Install-PASLab gets the planned lab.
-        $state = New-PASUIState
-        $state.Check = @{ Valid = $true; Issues = @(); Warnings = @() }
+        $state = New-ReadyState
         $state.Hardening = $true
         $state.Configuration = @{ execution = @{ hardening = $false } }
         Test-PASUIPlanHardened $state | Should -BeFalse
-        (Get-TestPage $state 'review').Text | Should -Match 'Hardening\s+off'
+        (Get-TestPage $state 'servers').Text | Should -Match 'Hardening\s+off: the servers keep their settings'
         $state.Hardening = $false
         $state.Configuration = @{ execution = @{ hardening = $true } }
         Test-PASUIPlanHardened $state | Should -BeTrue
-        (Get-TestPage $state 'review').Text | Should -Match 'Hardening\s+on'
+        (Get-TestPage $state 'servers').Text | Should -Match 'Hardening\s+on: the vendor hardening is applied'
         # No planned lab yet: the form decides.
         $state.Configuration = $null
         Test-PASUIPlanHardened $state | Should -BeFalse
     }
-    It 'locks the Advanced settings with the rest of the form while the servers are checked' {
+    It 'locks the whole form of the Servers step while the servers are checked' {
         $state = New-PASUIState
-        $state.Advanced = $true
         $null = Get-TestPage $state 'servers'
-        $script:R['AdvancedFields'].IsEnabled | Should -BeTrue
+        foreach ($part in 'ServersGrid', 'SharedAccounts', 'VaultFields', 'More-servers') {
+            $script:R[$part].IsEnabled | Should -BeTrue -Because $part
+        }
         $state.Checking = $true
         $null = Get-TestPage $state 'servers'
-        $script:R['AdvancedFields'].IsEnabled | Should -BeFalse
-        $script:R['VaultFields'].IsEnabled | Should -BeFalse
+        foreach ($part in 'ServersGrid', 'SharedAccounts', 'VaultFields', 'More-servers') {
+            $script:R[$part].IsEnabled | Should -BeFalse -Because $part
+        }
     }
     It 'gives up background work that only reads when it does not answer in time, and goes on' {
         $script:S = New-PASUIState
@@ -1010,13 +1335,15 @@ Describe 'Desktop window (simulated installation)' -Skip:($env:OS -ne 'Windows_N
         try {
             # Components are added to an existing Vault: the synthetic media has no real Vault installer.
             $scenario = Join-Path $TestDrive 'scenario.json'
-            # It walks every screen: the Advanced view, the confirmation, the installation page and, because the
-            # window is told to forget the accounts, the accounts dialog before the lab check.
-            # The media is added by its path; a second folder is added and removed again; the lab is installed
-            # without the vendor hardening, which the review step and the confirmation must say.
+            # It walks every screen: the three steps with their "More options", the confirmation, the
+            # installation page and, because the window is told to forget the accounts, the accounts dialog
+            # before the lab check. The media is added by its path; a second folder is added and removed again;
+            # the lab is installed without the vendor hardening, which the summary and the confirmation must say.
+            # The lab gets a new domain: its domain controller has no password of its own, so the check and the
+            # installation must get the one typed for all Windows servers.
             $extra = Join-Path $TestDrive 'extra-media'
             New-TestZip (Join-Path $extra 'PTA-Installer-Rls-v15.2.2.zip') @('pta_installer.sh')
-            @{ media = $media; removedMedia = $extra; labName = 'SelfTest'; preset = 'custom'; existingVault = '192.0.2.5'; keysFolder = $script:keys; advanced = $true; forgetAccounts = $true } |
+            @{ media = $media; removedMedia = $extra; labName = 'SelfTest'; preset = 'custom'; existingVault = '192.0.2.5'; keysFolder = $script:keys; forgetAccounts = $true; domain = @{ mode = 'New'; name = 'pam.lab' } } |
                 ConvertTo-Json | Set-Content -LiteralPath $scenario -Encoding UTF8
             $arguments = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"' + (Join-Path $uiRoot 'App.ps1') + '"'), '-Backend', 'Mock',
                 '-StartDirectory', ('"' + $TestDrive + '"'), '-SelfTest', ('"' + $scenario + '"'))
@@ -1043,9 +1370,39 @@ Describe 'Servers form and server check' {
             Test-PageControl $page $id | Should -BeTrue -Because $id
         }
         (Find-PASUIControl $page.Panel 'srv-psmp1-user').Text | Should -Be 'root'
-        (Find-PASUIControl $page.Panel 'srv-vault-user').Text | Should -Be 'Administrator'
         (Find-PASUIControl $page.Panel 'srv-vault-pass') | Should -BeOfType ([Windows.Controls.PasswordBox])
         $page.Text | Should -Not -Match 'Lab password'
+        # The Windows servers of this lab share one account, typed once; the line of a server holds only what
+        # differs, and says "as above" while it is empty. The one Linux server has nothing to share.
+        foreach ($id in 'all-windows-user', 'all-windows-pass') {
+            Test-PageControl $page $id | Should -BeTrue -Because $id
+        }
+        Test-PageControl $page 'all-linux-user' | Should -BeFalse
+        (Find-PASUIControl $page.Panel 'all-windows-user').Text | Should -Be 'Administrator'
+        (Find-PASUIControl $page.Panel 'all-windows-pass') | Should -BeOfType ([Windows.Controls.PasswordBox])
+        (Find-PASUIControl $page.Panel 'srv-vault-user').Text | Should -Be ''
+        $script:R['EmptyHint-srv-vault-user'].Text | Should -Be 'as above'
+        $script:R['EmptyHint-srv-vault-user'].Visibility | Should -Be 'Visible'
+        $script:R['EmptyHint-srv-vault-pass'].Visibility | Should -Be 'Visible'
+        $script:R.ContainsKey('EmptyHint-srv-psmp1-user') | Should -BeFalse
+        # The password for all servers reaches the model as a mark only, and counts for each of them.
+        (Find-PASUIControl $page.Panel 'all-windows-pass').Password = 'SYNTHETIC_PASSWORD_917'
+        $state.Shared.Windows.Password | Should -Be 'set'
+        $vaultSlot = Get-PASUIServerSlots $state | Where-Object { $_.Key -eq 'vault' }
+        Get-PASUISlotValue $state $vaultSlot 'Password' | Should -Be 'set'
+        ($state | ConvertTo-Json -Depth 6 -WarningAction SilentlyContinue) | Should -Not -Match 'SYNTHETIC_PASSWORD_917'
+        # A password of its own on the line of a server: the note leaves.
+        (Find-PASUIControl $page.Panel 'srv-vault-pass').Password = 'SYNTHETIC_PASSWORD_918'
+        $script:R['EmptyHint-srv-vault-pass'].Visibility | Should -Be 'Collapsed'
+        (Find-PASUIControl $page.Panel 'srv-vault-pass').Clear()
+        $script:R['EmptyHint-srv-vault-pass'].Visibility | Should -Be 'Visible'
+        (Find-PASUIControl $page.Panel 'all-windows-pass').Clear()
+        $state.Shared.Windows.Password | Should -Be ''
+        # An account of its own that was typed before is shown on the line of its server.
+        Set-PASUISlotValue $state 'psm1' 'User' 'psmadmin'
+        $page = Get-TestPage $state 'servers'
+        (Find-PASUIControl $page.Panel 'srv-psm1-user').Text | Should -Be 'psmadmin'
+        $script:R['EmptyHint-srv-psm1-user'].Visibility | Should -Be 'Collapsed'
         $state.VaultMode = 'Existing'
         @(Get-PASUIVaultSecrets $state | ForEach-Object { $_.Key }) | Should -Be @('VaultAdmin')
     }
@@ -1066,7 +1423,6 @@ Describe 'Servers form and server check' {
         # A password is typed into its box: the model only learns that there is one, the page never shows it.
         (Find-PASUIControl $page.Panel 'srv-vault-pass').Password = 'SYNTHETIC_PASSWORD_642'
         $state.Slots['vault']['Password'] | Should -Be 'set'
-        $state.Advanced = $true
         $page = Get-TestPage $state 'servers'
         $page.Text | Should -Match 'The servers are not ready'
         $page.Text | Should -Match '192\.0\.2\.11 vault01'
@@ -1143,22 +1499,7 @@ Describe 'Servers form and server check' {
         $text | Should -Match 'Waiting for its turn at the Vault'
         $text | Should -Match 'Waiting for PVWA'
     }
-    It 'offers the Advanced switch only on a page that has something more to show' {
-        $state = New-PASUIState
-        foreach ($screen in 'home', 'media') {
-            $state.Screen = $screen
-            Test-PASUIAdvancedApplies $state | Should -BeFalse
-        }
-        foreach ($screen in 'servers', 'review', 'run') {
-            $state.Screen = $screen
-            Test-PASUIAdvancedApplies $state | Should -BeTrue
-        }
-        $state.Screen = 'lab'
-        $state.Preset = 'standard'
-        Test-PASUIAdvancedApplies $state | Should -BeTrue
-        $state.Preset = 'custom'
-        Test-PASUIAdvancedApplies $state | Should -BeTrue
-    }
+
 }
 
 Describe 'Fast reachability check before an installation' {
@@ -1232,13 +1573,17 @@ Describe '"Who installs": user and company name for the vendor installers' {
         $check.Valid | Should -BeFalse
         ($check.Issues -join ' ') | Should -Match 'options\.installerName'
     }
-    It 'has a field pair in the Advanced view of the Servers step' {
+    It 'has a field pair for who installs behind "More options" of the Servers step' {
         $state = New-PASUIState
         Set-PASUIPreset $state 'starter'
-        Test-PageControl (Get-TestPage $state 'servers') 'f-installer-name' | Should -BeFalse
-        $state.Advanced = $true
+        $page = Get-TestPage $state 'servers'
+        $script:R['More-servers'].Visibility | Should -Be 'Collapsed'
+        $page.Text | Should -Not -Match 'Registered company'
+        Test-PageControl $page 'more-servers' | Should -BeTrue
+        # A value that was given is never hidden.
         $state.InstallerCompany = 'Example Corp'
         $page = Get-TestPage $state 'servers'
+        $script:R['More-servers'].Visibility | Should -Be 'Visible'
         Test-PageControl $page 'f-installer-name' | Should -BeTrue
         (Find-PASUIControl $page.Panel 'f-installer-company').Text | Should -Be 'Example Corp'
     }
@@ -1292,9 +1637,10 @@ Describe 'Desktop: a lab with a domain' {
         Set-PASUIPreset $state 'standard'
         $before = @(Get-PASUIServerSlots $state).Count
         $page = Get-TestPage $state 'lab'
+        # The domain is behind "More options" of the Lab step, closed while there is none.
         Test-PageControl $page 'domain-New' | Should -BeFalse
-        $state.Advanced = $true
-        Test-PageControl (Get-TestPage $state 'lab') 'domain-New' | Should -BeTrue
+        $script:R['More-lab'].Visibility | Should -Be 'Collapsed'
+        Test-PageControl $page 'more-lab' | Should -BeTrue
         Test-PageControl $page 'f-domainname' | Should -BeFalse
         $state.Domain = 'New'
         $slots = @(Get-PASUIServerSlots $state)
@@ -1302,6 +1648,7 @@ Describe 'Desktop: a lab with a domain' {
         $slots[0].Key | Should -Be 'dc'
         @(Get-PASUIInstances $state | Where-Object { $_.Type -eq 'AD' }).Count | Should -Be 0
         (Find-PASUIControl (Get-TestPage $state 'lab').Panel 'f-domainname').Text | Should -Be 'pam.lab'
+        $script:R['More-lab'].Visibility | Should -Be 'Visible'
         $page = Get-TestPage $state 'servers'
         Test-PageControl $page 'srv-dc-addr' | Should -BeTrue
         $page.Text | Should -Match 'restore mode password'
@@ -1310,7 +1657,6 @@ Describe 'Desktop: a lab with a domain' {
     It 'asks for the domain name and offers a line for an existing domain' {
         $state = New-PASUIState
         Set-PASUIPreset $state 'standard'
-        $state.Advanced = $true
         $state.Domain = 'Existing'
         $state.DomainName = 'nodots'
         (Get-PASUIInputIssues $state 'lab') -join ' ' | Should -Match 'DNS name of the domain'
@@ -1446,7 +1792,6 @@ Describe 'PTA' {
         (Get-PASUIInstances $state | Where-Object Type -eq 'PTA').VaultTimezone | Should -Be 'Europe/Berlin'
         $state.Preset = 'custom'
         Test-PageControl (Get-TestPage $state 'lab') 'cnt-PTA-inc' | Should -BeTrue
-        $state.Advanced = $true
         (Find-PASUIControl (Get-TestPage $state 'servers').Panel 'f-vault-timezone').Text | Should -Be 'Europe/Berlin'
         (Get-PASUIInputIssues $state 'servers') -join ' ' | Should -Match 'license agreement of the Linux installers'
     }

@@ -142,41 +142,6 @@
       <Setter Property="SelectionBrush" Value="{StaticResource Accent}"/>
     </Style>
 
-    <!-- A switch instead of a check box: the Advanced toggle. -->
-    <Style x:Key="Switch" TargetType="CheckBox">
-      <Setter Property="Foreground" Value="{StaticResource TextSoft}"/>
-      <Setter Property="Cursor" Value="Hand"/>
-      <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-      <Setter Property="Template">
-        <Setter.Value>
-          <ControlTemplate TargetType="CheckBox">
-            <StackPanel Orientation="Horizontal" Background="Transparent">
-              <Border x:Name="track" Width="36" Height="20" CornerRadius="10" Background="{StaticResource CardAlt}"
-                      BorderBrush="{StaticResource LineStrong}" BorderThickness="1" VerticalAlignment="Center">
-                <Ellipse x:Name="knob" Width="12" Height="12" Fill="{StaticResource Muted}" HorizontalAlignment="Left" Margin="4,0,0,0"/>
-              </Border>
-              <ContentPresenter Margin="8,0,0,0" VerticalAlignment="Center"/>
-            </StackPanel>
-            <ControlTemplate.Triggers>
-              <Trigger Property="IsChecked" Value="True">
-                <Setter TargetName="track" Property="Background" Value="{StaticResource Accent}"/>
-                <Setter TargetName="track" Property="BorderBrush" Value="{StaticResource Accent}"/>
-                <Setter TargetName="knob" Property="Fill" Value="White"/>
-                <Setter TargetName="knob" Property="HorizontalAlignment" Value="Right"/>
-                <Setter TargetName="knob" Property="Margin" Value="0,0,4,0"/>
-              </Trigger>
-              <Trigger Property="IsKeyboardFocused" Value="True">
-                <Setter TargetName="track" Property="BorderBrush" Value="{StaticResource AccentHover}"/>
-              </Trigger>
-              <Trigger Property="IsMouseOver" Value="True">
-                <Setter Property="Foreground" Value="{StaticResource Text}"/>
-              </Trigger>
-            </ControlTemplate.Triggers>
-          </ControlTemplate>
-        </Setter.Value>
-      </Setter>
-    </Style>
-
     <!-- ============ buttons ============ -->
     <Style x:Key="FocusRing">
       <Setter Property="Control.Template">
@@ -503,7 +468,7 @@
     </Style>
 
     <!-- ============ rows of lists that are filled from data ============ -->
-    <!-- One check of the server check (Advanced). Result: ok, problem, skipped. -->
+    <!-- One check of the server check ("Every check"). Result: ok, problem, skipped. -->
     <DataTemplate x:Key="CheckRow">
       <Border x:Name="row" Padding="16,8">
         <Grid>
@@ -577,7 +542,7 @@
 
   <Grid x:Name="Shell" Background="{StaticResource Bg}">
     <DockPanel x:Name="Main">
-      <!-- ============ navigation on the left: brand, installations, the four steps, lab file and Advanced ============
+      <!-- ============ navigation on the left: brand, installations, the steps of a lab, lab file ============
            Filled by Show-PASUINav (Views.ps1). In a narrow window (or when collapsed) only the icons are shown. -->
       <Border x:Name="Nav" DockPanel.Dock="Left" Width="232" Background="{StaticResource Bar}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,1,0" Padding="6,6,6,8">
         <DockPanel>
@@ -597,10 +562,6 @@
           <StackPanel x:Name="NavFoot" DockPanel.Dock="Bottom">
             <Border Height="1" Background="{StaticResource Line}" Margin="0,4,0,6"/>
             <StackPanel x:Name="NavActions"/>
-            <DockPanel x:Name="NavAdvanced" Margin="10,8,6,2" Visibility="Collapsed">
-              <TextBlock x:Name="NavAdvancedIcon" DockPanel.Dock="Left" Style="{StaticResource Icon}" Text="&#xE713;" FontSize="14" Foreground="{StaticResource TextSoft}" Margin="0,2,14,0"/>
-              <CheckBox x:Name="OptAdvanced" Style="{StaticResource Switch}" Content="Advanced" ToolTip="Show the settings most labs never need"/>
-            </DockPanel>
             <Border x:Name="SimBadge" Background="{StaticResource SimBg}" BorderBrush="{StaticResource SimLine}" BorderThickness="1" HorizontalAlignment="Left"
                     CornerRadius="11" Padding="9,2" Margin="8,10,0,0" Visibility="Collapsed"
                     ToolTip="Simulated installer: no server is contacted" AutomationProperties.Name="Simulation">
@@ -639,8 +600,6 @@
             </StackPanel>
             <TextBlock x:Name="PageTitle" DockPanel.Dock="Left" FontSize="20" FontWeight="SemiBold" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,14,0"/>
             <ContentControl x:Name="HeadExtra" DockPanel.Dock="Left" VerticalAlignment="Center" Focusable="False"/>
-            <TextBlock x:Name="PageLead" Style="{StaticResource Hint}" FontSize="12.5" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
-                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
           </DockPanel>
         </Border>
 

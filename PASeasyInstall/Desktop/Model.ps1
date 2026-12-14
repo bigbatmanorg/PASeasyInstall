@@ -29,9 +29,6 @@ $script:PASUIMediaNames = [ordered]@{
     License = 'Vault license (license.xml)'
     Prerequisite = 'Visual C++ runtimes'
 }
-# The media rows that are parts of the lab: their check box includes the part (Vault: a new Vault; DR: a DR
-# Vault with it; a component: one of it). The other rows are what those parts need.
-$script:PASUIMediaParts = @('Vault', 'DR', 'PVWA', 'CPM', 'PSM', 'PSMP', 'HTML5GW', 'PTA')
 
 $script:PASUIStageNames = @{
     'media-upload' = 'Copying the installer'
@@ -72,10 +69,12 @@ function New-PASUIState {
         Backend = $Backend
         StartDirectory = $StartDirectory
         Screen = 'home'
-        Advanced = $false
         Notice = $null
+        # The "More options" parts of the pages that were opened or closed by hand: id -> $true or $false
+        # (see Test-PASUIFoldOpen). One that was never touched is open when it holds a choice that is not the default.
+        Open = @{}
         # The navigation: only its icons (chosen with its button); a lab is being prepared (its steps are listed);
-        # the furthest of its steps that was reached (0 media ... 3 review).
+        # the furthest of its steps that was reached (0 lab, 1 media, 2 servers).
         NavCollapsed = $false
         LabStarted = $false
         StepReached = 0
@@ -109,7 +108,7 @@ function New-PASUIState {
         Colocate = $true
         # The HTML5 Gateway on the PSM for SSH server (one server less), or on a server of its own.
         ColocateGw = $true
-        # Advanced: apply the vendor hardening. Off: the lab is installed without it (New-PASLabConfiguration -SkipHardening).
+        # More options of the Lab step: apply the vendor hardening. Off: the lab is installed without it.
         Hardening = $false
         ExistingVault = ''
         # Active Directory: None, New (a new forest on one more server) or Existing.
@@ -121,10 +120,13 @@ function New-PASUIState {
         # its password box as a SecureString. The checks below need no more than "typed or not".
         Slots = @{}
         Secrets = @{}
+        # One account for all servers of a kind (Servers step, when the lab has two or more of them): User, and
+        # the mark that a password was typed. A server whose own account or password is empty uses these.
+        Shared = @{ Windows = @{ User = ''; Password = '' }; Linux = @{ User = ''; Password = '' } }
         Controller = $ControllerAddress
-        # "Who installs" (Advanced): empty means the vendor defaults.
+        # "Who installs" (more options of the Servers step): empty means the vendor defaults.
         InstallerName = ''
-        # PTA (Advanced): the time zone of the Vault server as a tz database name; empty means UTC.
+        # PTA (more options of the Servers step): the time zone of the Vault server as a tz database name; empty means UTC.
         VaultTimezone = ''
         InstallerCompany = ''
         AcceptEula = $false
@@ -194,27 +196,24 @@ function Set-PASUIPreset {
     }
 }
 
-function Test-PASUIAdvancedApplies {
-    # Does the current page have anything that only the Advanced switch shows? The switch is hidden elsewhere.
-    param([hashtable]$State)
-    if ([string]$State.Screen -in @('servers', 'review', 'run')) {
-        return $true
+function Test-PASUIFoldOpen {
+    # Is a "More options" part of a page open? What the user did with it wins; one that was never touched is
+    # open when it holds something that is not the default ($HasContent), so that a choice is never hidden.
+    param([hashtable]$State, [string]$Id, [bool]$HasContent = $false)
+    if ($State.Open -is [System.Collections.IDictionary] -and $State.Open.Contains($Id)) {
+        return [bool]$State.Open[$Id]
     }
-    # Component counts and Vault mode are always visible; only secondary options need Advanced.
-    return ([string]$State.Screen -eq 'lab')
+    return $HasContent
 }
 
 function Get-PASUIMaxCount {
-    # Two of each is what was tested. The advanced view allows the four the installer accepts.
+    # The four of each the installer accepts; two of each is what was tested (the Lab step says so).
     # PTA: one server only. A lab has one PTA; a second one is not supported.
     param([hashtable]$State, [string]$Type = '')
     if ($Type -eq 'PTA') {
         return 1
     }
-    if ($State.Advanced) {
-        return 4
-    }
-    return 2
+    return 4
 }
 
 function Get-PASUIServerSlots {
@@ -292,27 +291,91 @@ function Get-PASUIDomainSlot {
         return @{ Key = 'dc'; Roles = 'Domain controller'; Types = @('AD'); Os = 'Windows'; DefaultName = ''; Named = $false }
     }
     if ($mode -eq 'Existing') {
-        return @{ Key = 'domain'; Roles = 'Existing domain (a DNS server of it)'; Types = @(); Os = 'Windows'; DefaultName = ''; Named = $false }
+        # OwnAccount: a domain account, never the one account of the Windows servers.
+        return @{ Key = 'domain'; Roles = 'Existing domain (a DNS server of it)'; Types = @(); Os = 'Windows'; DefaultName = ''; Named = $false; OwnAccount = $true }
     }
     return $null
 }
+
+function Get-PASUISharedKinds {
+    # The kinds of servers (Windows, Linux) the Servers step offers one account for: those the lab has two or
+    # more servers of. With one server there is nothing to share, and the line is not shown.
+    param([hashtable]$State)
+    $kinds = @()
+    foreach ($os in 'Windows', 'Linux') {
+        $servers = @(Get-PASUIServerSlots $State | Where-Object { [string]$_.Os -eq $os -and -not $_['OwnAccount'] })
+        if ($servers.Count -ge 2) {
+            $kinds += $os
+        }
+    }
+    return @($kinds)
+}
+
+function Set-PASUISharedFromSlots {
+    # After a lab file was opened: every server came with its account. Where the step offers one account for
+    # all servers of a kind, the account most of them have becomes that one, and only the servers that differ
+    # keep an account on their own line. So the line for all servers says what is used, and changing it works.
+    param([hashtable]$State)
+    foreach ($os in Get-PASUISharedKinds $State) {
+        $servers = @(Get-PASUIServerSlots $State | Where-Object { [string]$_.Os -eq $os -and -not $_['OwnAccount'] })
+        $users = @($servers | ForEach-Object { Get-PASUISlotValue $State $_ 'User' -Own } | Where-Object { $_ })
+        if (-not $users.Count) {
+            continue
+        }
+        $common = [string](@($users | Group-Object | Sort-Object Count -Descending)[0].Name)
+        $State.Shared[$os].User = $common
+        foreach ($slot in $servers) {
+            if ((Get-PASUISlotValue $State $slot 'User' -Own) -eq $common) {
+                $State.Slots[$slot.Key].Remove('User')
+            }
+        }
+    }
+}
+
+function Get-PASUISharedAccount {
+    # The one account a server falls back to, or $null when its kind has none (see Get-PASUISharedKinds).
+    param([hashtable]$State, [hashtable]$Slot)
+    if ($Slot['OwnAccount'] -or $State['Shared'] -isnot [System.Collections.IDictionary]) {
+        return $null
+    }
+    if (@(Get-PASUISharedKinds $State) -notcontains [string]$Slot.Os) {
+        return $null
+    }
+    return $State.Shared[[string]$Slot.Os]
+}
+
 function Get-PASUISlotValue {
-    # What the user typed for a server: Field is Name, Address, User or Password.
-    # A name falls back to the default name, an account to Administrator (Windows) or root (Linux).
-    # A password is returned exactly as typed.
-    param([hashtable]$State, [hashtable]$Slot, [string]$Field)
+    # What counts for a server: Field is Name, Address, User or Password. What was typed on its own line wins.
+    # Without it: a name is the default name; an account or a password is the one given for all servers of
+    # its kind (when the step offers that), and an account then Administrator (Windows) or root (Linux).
+    # A password is returned exactly as typed (the window stores only the mark 'set').
+    # -Own: only what was typed on the server's own line.
+    param([hashtable]$State, [hashtable]$Slot, [string]$Field, [switch]$Own)
     $value = ''
     if ($State.Slots.ContainsKey($Slot.Key) -and $State.Slots[$Slot.Key].ContainsKey($Field)) {
         $value = [string]$State.Slots[$Slot.Key][$Field]
     }
+    $shared = $null
+    if (-not $Own -and $Field -in @('User', 'Password')) {
+        $shared = Get-PASUISharedAccount $State $Slot
+    }
     if ($Field -eq 'Password') {
+        if (-not $value -and $shared) {
+            return [string]$shared.Password
+        }
         return $value
     }
     $value = $value.Trim()
+    if ($Own) {
+        return $value
+    }
     if (-not $value -and $Field -eq 'Name') {
         return [string]$Slot.DefaultName
     }
     if (-not $value -and $Field -eq 'User') {
+        if ($shared -and ([string]$shared.User).Trim()) {
+            return ([string]$shared.User).Trim()
+        }
         if ($Slot.Os -eq 'Linux') {
             return 'root'
         }
@@ -385,17 +448,22 @@ function Get-PASUIInputIssues {
             [void]$issues.Add('The media is still being looked through.')
         } elseif (-not @($State.MediaItems | Where-Object { $script:PASUIMediaNames.Contains([string]$_.Component) }).Count -and -not $State.MediaManual.Count) {
             [void]$issues.Add('No CyberArk installer was recognised in what you added.')
+        } else {
+            # Installers were recognised: what the chosen lab needs and is not among them.
+            $missing = @(Get-PASUIMissingMedia $State)
+            if ($missing.Count) {
+                [void]$issues.Add('Not found for this lab: ' + ($missing -join ', ') + '. Add the folder or file that holds it, or go back and leave that part out of the lab.')
+            }
         }
-        # The Vault is chosen on the next step, so a missing keys folder is asked for there; a wrong one here.
+        # A new Vault is installed with the operator's own keys.
         $folder = ([string]$State.KeysFolder).Trim().Trim('"')
-        if ($folder -and -not (Test-Path -LiteralPath $folder -PathType Container)) {
+        if ($State.VaultMode -ne 'Existing' -and -not $folder) {
+            [void]$issues.Add('A new Vault needs your Vault keys: enter their folder.')
+        } elseif ($State.VaultMode -ne 'Existing' -and -not (Test-Path -LiteralPath $folder -PathType Container)) {
             [void]$issues.Add("The keys folder $folder does not exist.")
         }
     }
     if ($Screen -eq 'lab') {
-        if ($State.VaultMode -ne 'Existing' -and -not ([string]$State.KeysFolder).Trim().Trim('"')) {
-            [void]$issues.Add('A new Vault needs your Vault keys: enter their folder on the Media step.')
-        }
         if ([string]$State.LabName -notmatch '^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$') {
             [void]$issues.Add('Give the lab a short name: letters, digits, dot, dash or underscore.')
         }
@@ -409,24 +477,11 @@ function Get-PASUIInputIssues {
         if ((Get-PASUIDomainSlot $State) -and [string]$State.DomainName -notmatch '^[A-Za-z0-9][A-Za-z0-9-]*(\.[A-Za-z0-9][A-Za-z0-9-]*)+$') {
             [void]$issues.Add('Enter the DNS name of the domain, for example pam.lab.')
         }
-        if ([int]$State.Counts['PTA'] -gt 0) {
-            if ([int]$State.Counts.PVWA -eq 0) {
-                [void]$issues.Add('PTA connects to PVWA: add a PVWA to the lab.')
-            }
-            if ($State.MediaScanned -and -not $State.MediaSelection.ContainsKey('PSMP')) {
-                [void]$issues.Add('PTA needs a PSMP package in the media folder (it holds the CyberArk package signing key).')
-            }
+        if ([int]$State.Counts['PTA'] -gt 0 -and [int]$State.Counts.PVWA -eq 0) {
+            [void]$issues.Add('PTA connects to PVWA: add a PVWA to the lab.')
         }
-        if ([int]$State.Counts['HTML5GW'] -gt 0) {
-            if ([int]$State.Counts.PVWA -eq 0 -or ([int]$State.Counts.PSM -eq 0 -and $State.VaultMode -ne 'Existing')) {
-                [void]$issues.Add('The HTML5 Gateway opens PSM sessions and is registered in PVWA: add a PVWA and a PSM to the lab.')
-            }
-            if ($State.MediaScanned -and -not $State.MediaSelection.ContainsKey('PACLI')) {
-                [void]$issues.Add('The HTML5 Gateway needs the PACLI package in the media folder.')
-            }
-        }
-        foreach ($missing in Get-PASUIMissingMedia $State) {
-            [void]$issues.Add("The media folder has no installer for: $missing.")
+        if ([int]$State.Counts['HTML5GW'] -gt 0 -and ([int]$State.Counts.PVWA -eq 0 -or ([int]$State.Counts.PSM -eq 0 -and $State.VaultMode -ne 'Existing'))) {
+            [void]$issues.Add('The HTML5 Gateway opens PSM sessions and is registered in PVWA: add a PVWA and a PSM to the lab.')
         }
     }
     if ($Screen -eq 'servers') {
@@ -448,10 +503,20 @@ function Get-PASUIInputIssues {
                 [void]$issues.Add("The computer name of the $($slot.Roles) server may hold letters, digits and dashes only.")
             }
         }
+        # A password that is missing: named once for all servers of a kind that share an account, else per server.
+        $asked = @{}
         foreach ($slot in Get-PASUIServerSlots $State) {
-            if (-not (Get-PASUISlotValue $State $slot 'Password')) {
-                [void]$issues.Add("Enter the password of $(Get-PASUISlotValue $State $slot 'User') on the $($slot.Roles) server.")
+            if (Get-PASUISlotValue $State $slot 'Password') {
+                continue
             }
+            if (Get-PASUISharedAccount $State $slot) {
+                if (-not $asked.ContainsKey([string]$slot.Os)) {
+                    $asked[[string]$slot.Os] = $true
+                    [void]$issues.Add("Enter the password for all $($slot.Os) servers, or a password of its own for each of them.")
+                }
+                continue
+            }
+            [void]$issues.Add("Enter the password of $(Get-PASUISlotValue $State $slot 'User') on the $($slot.Roles) server.")
         }
         if ($State.VaultMode -eq 'Existing' -and -not ([string]$State.ExistingVault).Trim()) {
             [void]$issues.Add('Enter the address of the Vault you already have.')
@@ -474,8 +539,10 @@ function Get-PASUIInputIssues {
     return @($issues)
 }
 
-function Get-PASUIMissingMedia {
-    # Names of the parts of the chosen lab that have no installer in the media folder.
+function Get-PASUIMediaNeeds {
+    # The kinds of media the chosen lab cannot be installed without: the installer of every part, the PSMP
+    # package for PTA (it holds the CyberArk package signing key) and PACLI for the HTML5 Gateway (its entry
+    # in PVWA). The license and the Visual C++ runtimes are used when they are there.
     param([hashtable]$State)
     $need = @()
     if ($State.VaultMode -ne 'Existing') {
@@ -489,8 +556,20 @@ function Get-PASUIMissingMedia {
             $need += $type
         }
     }
+    if ([int]$State.Counts['PTA'] -gt 0 -and $need -notcontains 'PSMP') {
+        $need += 'PSMP'
+    }
+    if ([int]$State.Counts['HTML5GW'] -gt 0) {
+        $need += 'PACLI'
+    }
+    return @($need)
+}
+
+function Get-PASUIMissingMedia {
+    # Names of what the chosen lab needs (Get-PASUIMediaNeeds) and the added folders and files do not hold.
+    param([hashtable]$State)
     $missing = @()
-    foreach ($kind in $need) {
+    foreach ($kind in Get-PASUIMediaNeeds $State) {
         if (-not $State.MediaSelection.ContainsKey($kind)) {
             $missing += [string]$script:PASUIMediaNames[$kind]
         }
@@ -651,84 +730,17 @@ function Set-PASUIManualMedia {
     $State.Preflight = $null
 }
 
-function Test-PASUIPartIncluded {
-    # Is this part (a row of $script:PASUIMediaParts) in the lab as it is chosen now?
-    param([hashtable]$State, [string]$Kind)
-    switch ($Kind) {
-        'Vault' { return ($State.VaultMode -ne 'Existing') }
-        'DR' { return ($State.VaultMode -eq 'PrimaryDR') }
-    }
-    return ([int]$State.Counts[$Kind] -gt 0)
-}
-
-function Set-PASUIPartIncluded {
-    # Includes a part in the lab or leaves it out: a new Vault or an existing one, a DR Vault or none, one of a
-    # component or none (a count above one stays; the Lab step sets counts).
-    param([hashtable]$State, [string]$Kind, [bool]$Include)
-    switch ($Kind) {
-        'Vault' {
-            if ($Include -and $State.VaultMode -eq 'Existing') {
-                $State.VaultMode = 'Primary'
-            } elseif (-not $Include) {
-                $State.VaultMode = 'Existing'
-            }
-        }
-        'DR' {
-            if ($Include) {
-                $State.VaultMode = 'PrimaryDR'
-            } elseif ($State.VaultMode -eq 'PrimaryDR') {
-                $State.VaultMode = 'Primary'
-            }
-        }
-        default {
-            if ($Include -and [int]$State.Counts[$Kind] -lt 1) {
-                $State.Counts[$Kind] = 1
-            } elseif (-not $Include) {
-                $State.Counts[$Kind] = 0
-            }
-        }
-    }
-    $State.Preflight = $null
-}
-
-function Test-PASUIAllFoundIncluded {
-    # $true when every part that has media is in the lab (the "include everything found" box).
-    param([hashtable]$State)
-    $any = $false
-    foreach ($kind in $script:PASUIMediaParts) {
-        if ($State.MediaSelection.ContainsKey($kind)) {
-            $any = $true
-            if (-not (Test-PASUIPartIncluded $State $kind)) {
-                return $false
-            }
-        }
-    }
-    return $any
-}
-
-function Set-PASUIAllFoundIncluded {
-    # Includes every part that has media, or leaves every part out.
-    param([hashtable]$State, [bool]$Include)
-    foreach ($kind in $script:PASUIMediaParts) {
-        if (-not $Include) {
-            if ($kind -ne 'DR') {
-                Set-PASUIPartIncluded $State $kind $false
-            }
-            continue
-        }
-        if ($State.MediaSelection.ContainsKey($kind)) {
-            Set-PASUIPartIncluded $State $kind $true
-        }
-    }
-}
-
 function Get-PASUIMediaRows {
     # One row per kind of media: Kind, Label, Found, Detail (version and file name), Source (the added folder
     # or file it was found in), Inside (the ZIP bundle that holds it, when it lies inside one), Manual (chosen
-    # by hand), Part (the row includes a part of the lab) and Included (that part is in the lab now).
+    # by hand), Needed (the chosen lab cannot be installed without it), Damaged (a copy of it is not a complete
+    # ZIP file) and Choice (several different files were found for it, so the user may want another one).
+    # What the lab needs comes first.
     param([hashtable]$State)
     $rows = New-Object System.Collections.ArrayList
-    foreach ($kind in $script:PASUIMediaNames.Keys) {
+    $needs = @(Get-PASUIMediaNeeds $State)
+    $kinds = @($script:PASUIMediaNames.Keys | Where-Object { $needs -contains $_ }) + @($script:PASUIMediaNames.Keys | Where-Object { $needs -notcontains $_ })
+    foreach ($kind in $kinds) {
         $found = @($State.MediaItems | Where-Object { [string]$_.Component -eq $kind })
         if ($State.MediaManual.ContainsKey($kind)) {
             $found = @($State.MediaManual[$kind])
@@ -772,11 +784,7 @@ function Get-PASUIMediaRows {
                 $detail = 'taken from the ' + $carrier[0] + ' installer'
             }
         }
-        $isPart = $script:PASUIMediaParts -contains $kind
-        $included = $false
-        if ($isPart) {
-            $included = Test-PASUIPartIncluded $State $kind
-        }
+        $choice = (@($found | ForEach-Object { [string]$_.Path + '|' + [string]$_.Name } | Select-Object -Unique).Count -gt 1)
         [void]$rows.Add([pscustomobject]@{
                 Kind = [string]$kind
                 Label = [string]$script:PASUIMediaNames[$kind]
@@ -785,8 +793,9 @@ function Get-PASUIMediaRows {
                 Source = $source
                 Inside = $inside
                 Manual = $State.MediaManual.ContainsKey($kind)
-                Part = $isPart
-                Included = $included
+                Needed = ($needs -contains [string]$kind)
+                Damaged = [bool]$broken.Count
+                Choice = [bool]$choice
             })
     }
     return @($rows)
@@ -1294,4 +1303,147 @@ function Format-PASUIDuration {
         return "$minutes min"
     }
     return ('{0} h {1:00} min' -f [int][math]::Floor($minutes / 60), ($minutes % 60))
+}
+
+function Format-PASUISeconds {
+    # The time between two UTC time stamps as "12 s" or "3 min 05 s"; empty when one cannot be read.
+    param([string]$StartUtc, [string]$EndUtc)
+    $styles = [Globalization.DateTimeStyles]::AssumeUniversal -bor [Globalization.DateTimeStyles]::AdjustToUniversal
+    $start = [datetime]::MinValue
+    $end = [datetime]::MinValue
+    if (-not [datetime]::TryParse($StartUtc, [Globalization.CultureInfo]::InvariantCulture, $styles, [ref]$start)) {
+        return ''
+    }
+    if (-not [datetime]::TryParse($EndUtc, [Globalization.CultureInfo]::InvariantCulture, $styles, [ref]$end)) {
+        return ''
+    }
+    $seconds = [int][math]::Max(0, [math]::Round(($end - $start).TotalSeconds))
+    if ($seconds -lt 60) {
+        return "$seconds s"
+    }
+    return ('{0} min {1:00} s' -f [int][math]::Floor($seconds / 60), ($seconds % 60))
+}
+
+function Get-PASUIActivityRows {
+    # The activity list of the installation page, newest first: one line per step of a component, not one
+    # per event. A step that started is "running"; when it ends the same line says how it ended and how long
+    # it took. A step that is tried again gets a new line. Everything else a run reports (the controller's
+    # own lines, waiting, warnings, output of an installer) keeps its own line.
+    # Rows: Kind (ok, run, warn, bad or empty), Time, Component, Step, Message.
+    param([object[]]$Events, [int]$Limit = 200)
+    $rows = New-Object System.Collections.ArrayList
+    $open = @{}
+    $skipped = @{}
+    foreach ($entry in @($Events)) {
+        if (-not $entry) {
+            continue
+        }
+        $kindOfEvent = [string]$entry.Event
+        $stage = [string]$entry.Stage
+        $key = [string]$entry.Component + '|' + $stage
+        $row = $null
+        if ($stage -and $kindOfEvent -eq 'TaskStarted') {
+            $row = @{ Kind = 'run'; Start = [string]$entry.TimestampUtc; Component = [string]$entry.Component; Stage = $stage; Message = 'running' }
+            $open[$key] = $row
+        } elseif ($stage -and $kindOfEvent -eq 'TaskCompleted' -and -not $open.ContainsKey($key) -and $skipped.ContainsKey($key)) {
+            # A step that was skipped also reports that it is completed: its line says it already.
+            $skipped.Remove($key)
+            continue
+        } elseif ($stage -and $kindOfEvent -in @('TaskCompleted', 'TaskRevalidated', 'TaskFailed', 'TaskSkipped', 'TaskUnknown')) {
+            if ($kindOfEvent -eq 'TaskSkipped') {
+                $skipped[$key] = $true
+            }
+            if ($open.ContainsKey($key)) {
+                # The line of the step that was running: it moves up to where the step ended.
+                $row = $open[$key]
+                $open.Remove($key)
+                [void]$rows.Remove($row)
+            } else {
+                $row = @{ Start = ''; Component = [string]$entry.Component; Stage = $stage }
+            }
+            $took = ''
+            if ($row.Start) {
+                $took = Format-PASUISeconds $row.Start ([string]$entry.TimestampUtc)
+            }
+            $row.Kind = Get-PASUIEventKind $entry
+            switch ($kindOfEvent) {
+                'TaskCompleted' {
+                    $row.Message = 'done'
+                    if ($took -and $took -ne '0 s') {
+                        $row.Message = "done in $took"
+                    }
+                }
+                'TaskRevalidated' {
+                    $row.Message = 'already done, checked again'
+                }
+                'TaskSkipped' {
+                    $row.Message = 'not needed, skipped'
+                }
+                default {
+                    $row.Message = [string]$entry.Message
+                }
+            }
+        } else {
+            $row = @{ Kind = (Get-PASUIEventKind $entry); Component = [string]$entry.Component; Stage = $stage; Message = [string]$entry.Message }
+        }
+        $row.Time = [string]$entry.TimestampUtc
+        [void]$rows.Add($row)
+    }
+    $shown = @($rows | Select-Object -Last $Limit)
+    [array]::Reverse($shown)
+    return @($shown | ForEach-Object {
+            [pscustomobject]@{
+                Kind = [string]$_.Kind
+                Time = (Format-PASUITime ([string]$_.Time))
+                Component = [string]$_.Component
+                Step = (Get-PASUIStageText ([string]$_.Stage))
+                Message = [string]$_.Message
+            }
+        })
+}
+
+function Test-PASUIReadyToInstall {
+    # The Servers step may install: the plan is valid, the server check ran for the entries as they are now
+    # and found no problem, and no check is running. Any change of an entry takes the result away
+    # ($State.Preflight is cleared), so the servers are checked again first.
+    param([hashtable]$State)
+    if ($State.Checking -or -not $State.Configuration -or -not $State.Plan) {
+        return $false
+    }
+    if (-not $State.Check -or -not [bool]$State.Check.Valid) {
+        return $false
+    }
+    $rows = @($State.Preflight | Where-Object { $_ })
+    if (-not $rows.Count) {
+        return $false
+    }
+    return (-not @($rows | Where-Object { $_.Passed -is [bool] -and -not $_.Passed }).Count)
+}
+
+function Get-PASUIPvwaUrl {
+    # The address of the web portal of a finished installation: the first PVWA that was installed, under the
+    # computer name it was installed with (its certificate names it), else under its address. Empty when the
+    # run has no PVWA or the window does not know where it is. PlanItems: @{ <id> = @{ Address; Name } }.
+    param($Snapshot, [hashtable]$PlanItems = @{})
+    if (-not $Snapshot) {
+        return ''
+    }
+    $leftOut = @(Get-PASUIRunLeftOut $Snapshot)
+    foreach ($component in @($Snapshot.Components)) {
+        $id = [string]$component.Id
+        if ([string]$component.Type -ne 'PVWA' -or [string]$component.Status -ne 'Succeeded' -or $leftOut -contains $id) {
+            continue
+        }
+        if (-not $PlanItems.ContainsKey($id)) {
+            continue
+        }
+        $where = [string]$PlanItems[$id]['Name']
+        if (-not $where) {
+            $where = [string]$PlanItems[$id]['Address']
+        }
+        if ($where -match '^[A-Za-z0-9][A-Za-z0-9.:-]*$') {
+            return 'https://' + $where + '/PasswordVault'
+        }
+    }
+    return ''
 }

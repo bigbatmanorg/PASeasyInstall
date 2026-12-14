@@ -31,8 +31,8 @@ plan you review and one button. A full lab of eight servers installed in about 1
 
 The Lab profile relaxes a few things on purpose, because a lab built from virtual machine templates needs them:
 self-signed certificates (WinRM, PVWA, PTA), trusting an SSH host key on first use, remote desktop to the Vault
-from the controller. Each one is listed before you install: as **Lab shortcuts in use** on the Install step of
-the window, and as `SECURITY DEVIATION` in the result of `Test-PASLabConfiguration`. They are explained in
+from the controller. Each one is listed before you install, as `SECURITY DEVIATION` in the result of
+`Test-PASLabConfiguration`. They are explained in
 [Lab and Secure profiles](concepts/profiles.md).
 
 How the code was tested is recorded in

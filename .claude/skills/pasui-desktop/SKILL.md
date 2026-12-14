@@ -29,9 +29,17 @@ Facts that save time:
   script block sees no window variable, only its arguments and the backend commands.
 - Passwords stay in `PasswordBox`es as SecureString; the model only stores `'set'`. Never put a password into `$S`.
 - New code: one statement per line; a file with non-ASCII characters must be UTF-8 **with BOM**.
-- The shell (Window.xaml): navigation on the left (`Show-PASUINav`: Installations, the open run, the four `step-*`
-  items, New/Open/Save, the Advanced switch; ids in `Uid`), a page header (`Set-PASUIHead` title, lead, extra, buttons;
-  Back/Next from `Show-PASUIBar`), the page, and a status bar with the notice. A page is built from `New-PASUIPanel`,
+- The shell (Window.xaml): navigation on the left (`Show-PASUINav`: Installations, the open run or the three `step-*`
+  items lab, media, servers, then New/Open/Save; ids in `Uid`), a page header (`Set-PASUIHead` title, extra, buttons;
+  Back and the button that goes on, `act-next`, from `Show-PASUIBar`), the page, and a status bar with the notice.
+- The flow is Lab -> Media -> Servers (`Get-PASUIFlowSteps`). There is no review page: when the server check passed
+  (`Test-PASUIReadyToInstall`), the Servers page shows the summary on top and `act-next` becomes "Install the lab".
+  Any change of a Servers entry clears the check (`Reset-PASUIServerCheck`).
+- What most labs never need sits behind `New-PASUIMore -Id <id>` on its page (button `more-<id>`, body
+  `$R['More-<id>']`, state `$S.Open[<id>]`); there is no Advanced switch. Ids in use: `lab`, `servers`, `checks`,
+  `commands`, `run`. `Find-PASUIControl` only finds visible controls, so a closed part hides its controls from tests.
+- Servers of one kind share an account (`$S.Shared`, boxes `all-windows-*`, `all-linux-*`); a server line holds only
+  what differs (`Get-PASUISlotValue ... -Own`). A page is built from `New-PASUIPanel`,
   `New-PASUIColumns` and table rows (`Add-PASUITableRow`); `Set-PASUIPageFill` makes its last part take the height
   left, so its panels scroll and the page does not.
 - Layout that depends on width: `Test-PASUIWide` (page below 980 px: columns stack, the page scrolls; the screen is
@@ -86,19 +94,23 @@ Stop-PASUIDev                               # stops only the recorded process
 shows (PASS/FAIL lines) and save every screen as a PNG rendered from WPF (96 DPI, no title bar). The helper wraps it:
 
 ```powershell
-$r = Invoke-PASUIDevSelfTest -Scenario @{ existingVault = '192.0.2.5'; advanced = $true } -Name 'walk-basic'
+$r = Invoke-PASUIDevSelfTest -Scenario @{ existingVault = '192.0.2.5' } -Name 'walk-basic'
 $r.Passed; $r.Failures; $r.Screens        # PNGs in .scratch\ui\walk-basic\screens; full output in $r.Lines
 ```
 
 - About 15 s with the Mock. `media` (synthetic installers from `New-PASUIDevMedia`), `keysFolder` (its synthetic `VaultKeys`), `snapshots` and `labName` are filled in.
-- `existingVault` is needed with the synthetic media (it has no real Vault installer to simulate a new Vault from).
-- Useful scenario keys (full list at the top of `SelfTest.ps1`): `advanced`, `counts` (`@{ PSMP = 1 }`), `domain`,
-  `hardening = $false`, `labName = 'DevFail'` + `retryAfterFailure = $true` (failure screen and retry),
+- `existingVault` is needed with the synthetic media (a new Vault passes the Media step, then the plan check on the
+  Servers step misses the Vault response template and VC++ files).
+- Useful scenario keys (full list at the top of `SelfTest.ps1`): `counts` (`@{ PSMP = 1 }`),
+  `domain = @{ mode = 'New'; name = 'pam.lab' }`, `hardening = $true`, `labName = 'DevFail'` +
+  `retryAfterFailure = $true` (failure screen and retry), `labName = 'fail-PSMP'` + `leaveOutAfterFailure = $true`,
   `labName = 'x-unreach'` + `expectServerProblem = 'answer'` (server check refuses), `stopAfter = 'review'|'stopped'`,
   `forgetAccounts` (accounts dialog), `width`/`height`, `hideBadge`.
 - `leaveOutAfterFailure` only works when the failed component may be left out (`Get-PASUILeaveOutCandidates`: never
   the Vault, DR, AD or the first PVWA). The Mock fails the first install step, which is the first PVWA in the default
-  lab, so that walk fails there by design.
+  lab; a lab name `fail-<Type>` (for example `fail-PSMP` with `counts = @{ PSMP = 1 }`) fails that component instead.
+- `stopAfter = 'stopped'` presses Stop while the run is active: give the run time with `-StageSeconds 1.5`.
+- In a narrow window (`width = 520`) the header button reads "Check" / "Install"; the walk accepts both forms.
 - A failing walk ends with `FAIL the walk stopped: ...` and a `stopped-here.png`: read that screen first.
 - The password of the walk is `$env:PASEASY_LAB_PASSWORD` or a fixed test value; it is never written anywhere.
 
@@ -116,8 +128,10 @@ the desktop, run `.\Tools\Invoke-CITests.ps1` once (the CI set).
 ## 6. Documentation screenshots
 
 `site-src/assets/window/*.png` are real screens from a walk with `snapshots` and `hideBadge = $true`: Live backend
-against lab servers for the normal path, Mock for screens a good run does not show (failed step, Advanced view,
-accounts dialog). The walk names (`1-start.png`) differ from the site names (`01-start.png`): copy by hand to the
+against lab servers for the normal path, Mock for screens a good run does not show (failed step, left-out server,
+accounts dialog). The pictures of 2026-12-14 are all from Mock walks (the lab was down): take the normal path again
+with the Live backend when the lab is up. Never let a personal path into a picture: show the media under a neutral
+drive letter (`subst P: <folder>`, scenario key `media = 'P:\CyberArk'`, `subst P: /D` afterwards). The walk names (`1-start.png`) differ from the site names (`01-start.png`): copy by hand to the
 name the page uses (`git grep <file> site-src`). Documentation addresses (192.0.2.x) or lab addresses only.
 Then `python3 Tools/Check-DocLinks.py .`.
 

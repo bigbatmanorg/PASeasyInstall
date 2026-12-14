@@ -85,32 +85,34 @@ need.
 
 ## Your first lab, with the window
 
-`Start-PASeasyInstall` opens the window. It has four steps.
+`Start-PASeasyInstall` opens the window. It has three steps.
 
-**1. Media.** Add the folders and files where your CyberArk download, your license and your keys lie. They need
+**1. Lab.** Name the lab and choose **New Vault**, **New Vault with DR** or **Vault I already have**, then set
+with **+** and **-** how many PVWA, CPM, PSM, PSM for SSH, HTML5 Gateway and PTA servers you want. CPM can share
+the PVWA server and the HTML5 Gateway the PSM for SSH server. An Active Directory domain and the vendor
+hardening are behind **More options**.
+
+![Lab step: the name of the lab, the Vault and the component counters](site-src/assets/window/06-lab.png)
+
+**2. Media.** Add the folders and files where your CyberArk download, your license and your keys lie. They need
 not be in one place: add one after the other, by typing a path or with **Choose a folder...** and
-**Choose files...**. The window shows what it found and where, one line per part: a check box includes the part
-in the lab, and **Change...** uses another file for it. Nothing is unpacked, moved or changed.
+**Choose files...**. The window lists what the lab you chose needs, one line per part, found or missing, and
+where it lies; **Change...** appears only where there is something to choose or to correct. Nothing is unpacked,
+moved or changed.
 
-![Media step: two places were added, and the window lists what it found in them](site-src/assets/window/04-media-sources.png)
+![Media step: a place was added, and the window lists what the lab needs from it](site-src/assets/window/04-media-sources.png)
 
-**2. Lab.** Choose **New Vault** or **New Vault with DR**, then set with **+** and **−** how many PVWA, CPM,
-PSM, PSM for SSH, HTML5 Gateway and PTA servers you want. CPM can share the PVWA server and the HTML5 Gateway the
-PSM for SSH server. **Advanced** (at the foot of the navigation) adds an Active Directory domain, an existing Vault and a few more
-options.
+**3. Servers and install.** One account and password for all Windows servers and one for all Linux servers,
+then one line per server: its computer name and its address, and an account of its own only where it differs.
+Below them the Vault passwords and the license agreement of the Linux installers. **Check the servers** checks
+that every server answers and every account can sign in. Nothing is installed yet.
 
-![Lab step: the Vault, the component counters and the name of the lab](site-src/assets/window/06-lab.png)
+![Servers step: the account for all servers and one line per server](site-src/assets/window/09-servers.png)
 
-**3. Servers.** One line per server: its computer name, its address, the account and its password. Below them the
-Vault passwords to set and the license agreement of the Linux installers. **Next: check the servers** checks that
-every server answers and every account can sign in. Nothing is installed yet.
+When the servers pass, the same page shows the plan in order and a summary of the lab, and its button becomes
+**Install the lab**. Until you press it and confirm, nothing is changed on any server.
 
-![Servers step: one line per server](site-src/assets/window/09-servers.png)
-
-**4. Install.** The plan in order, and next to it a summary of the lab with **Install the lab**. Until you press
-it and confirm, nothing is changed on any server.
-
-![Install step: what will be installed, on which server, with which installer](site-src/assets/window/12-review.png)
+![The servers are ready: what will be installed, on which server, with which installer](site-src/assets/window/12-ready.png)
 
 The installation then runs on its own, every server at the same time. You can close the window and open it again
 later. When it has finished, **Check the lab** asks the Vault whether every component is connected:
@@ -219,7 +221,7 @@ Up to four instances of each component are accepted; two of each were tested.
   always with the **Lab** security profile. The `Secure` profile of the commands is not qualified.
 - **Not included:** Vault clusters and distributed Vaults, credential providers, upgrading or removing an
   installed component.
-- **Without hardening** (Advanced on the Servers step, or `New-PASLabConfiguration -SkipHardening`): everything
+- **Without hardening** (in the window: *Apply the vendor hardening* left unticked on the Lab step; from the prompt `New-PASLabConfiguration -SkipHardening`): everything
   is installed and registered, the vendor hardening is left out. For tests only.
 
 What was tested in a lab, and how: [Docs/VALIDATION.md](Docs/VALIDATION.md).

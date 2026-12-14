@@ -13,7 +13,7 @@ of each component with **-** and **+**. Each choice decides how many lines the S
 | Each PSMP (PSM for SSH) | 1 Linux server |
 | Each HTML5 Gateway | none when **Install the HTML5 Gateway on the PSM for SSH server** is ticked (the default) and there is a PSM for SSH to share, else 1 Linux server |
 | Each PTA | 1 Linux server of the RHEL family, with 8 GB |
-| New domain (Advanced) | 1 more Windows server, the domain controller |
+| New domain | 1 more Windows server, the domain controller |
 
 Some examples:
 
@@ -24,7 +24,7 @@ Some examples:
 | Vault, PVWA with CPM, PSM, PSM for SSH with HTML5 Gateway | 4 |
 | Vault, DR Vault, PVWA, CPM, PSM, PSM for SSH, HTML5 Gateway, PTA, each on its own server | 8 (the full lab of the tests) |
 
-Without **Advanced** each counter goes up to 2; with it, up to 4. PTA: one, a lab has one PTA. Two of each were tested. The Vault license
+Each counter goes up to 4. PTA: one, a lab has one PTA. Two of each were tested. The Vault license
 decides how many components can register.
 
 ## Sizes that worked
@@ -50,8 +50,8 @@ memory for all of them at once.
 - **Put CPM on the PVWA server.** That is the default.
 - **Put the HTML5 Gateway on the PSM for SSH server.** That is the default when the lab has both.
 - **Leave out what you do not need.** Set its counter to 0.
-- **Add later.** Components can be added to a Vault that exists: switch on **Advanced**, choose **Use existing
-  Vault (advanced)** on the Lab step, and enter the address of that Vault and the current password of its
+- **Add later.** Components can be added to a Vault that exists: choose **Vault I already have** on the Lab
+  step, and enter the address of that Vault and the current password of its
   Administrator on the Servers step. From the prompt: `New-PASLabConfiguration -VaultMode Existing`, or
   `Install-PASPVWA`, `Install-PASCPM`, `Install-PASPSM`, `Install-PASPSMP`.
 

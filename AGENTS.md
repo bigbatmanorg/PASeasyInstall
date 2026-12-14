@@ -81,6 +81,6 @@ The site is `site-src/` (Zensical, `zensical.toml`, strict build); the command p
 follow the comment-based help of `PASeasyInstall/Public/*.ps1`. Check links and command names with
 `python3 Tools/Check-DocLinks.py .`. The screenshots in `site-src/assets/window/` are real screens of the window,
 saved by a `-SelfTest` walk (`snapshots` and `hideBadge` in the scenario): a walk with the Live backend against
-lab servers for the normal path, the Mock backend for screens a good run does not show (a failed step, the
-Advanced view, the accounts dialog). Use documentation addresses (192.0.2.x) or lab addresses in pictures, never
+lab servers for the normal path, the Mock backend for screens a good run does not show (a failed step, a
+left-out server, the accounts dialog). Use documentation addresses (192.0.2.x) or lab addresses in pictures, never
 customer data. `Docs/DESIGN.md` explains the code, `Docs/VALIDATION.md` records what was tested in a lab.

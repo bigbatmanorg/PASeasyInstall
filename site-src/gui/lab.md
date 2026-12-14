@@ -1,47 +1,47 @@
-# Step 2: Lab
+# Step 1: Lab
 
-*Choose the lab components.* Pick the Vault and set how many of each component to install. There are no
-ready-made labs to choose from: the cards **Vault** and **Components** are the only selectors. The card **This
-lab needs** on the right lists the servers that follow from your choice, Windows or Linux, and about how long
-the installation takes.
+*What should the lab have?* Give the lab a name, pick the Vault and set how many of each component to install.
+The card **This lab needs** on the right lists the servers that follow from your choice, Windows or Linux, and
+about how long the installation takes.
 
-![The Lab step: the Vault choice, the component counters, the server options and the servers the lab needs](../assets/window/06-lab.png)
+![The Lab step: the name, the Vault choice, one line per component and the servers the lab needs](../assets/window/06-lab.png)
+
+## Name of the lab
+
+Installations are listed under this name. Letters, digits, dot, dash and underscore.
 
 ## The Vault
 
 - **New Vault**: one Vault server.
 - **New Vault with DR**: a Vault and a DR Vault that replicates it.
-- **Use existing Vault (advanced)**, only with **Advanced** on: no Vault is installed, the components are added
-  to a Vault you already have. Choose at least one component then.
+- **Vault I already have**: no Vault is installed, the components are added to a Vault that exists. Choose at
+  least one component then.
 
 Both new Vault choices need fresh servers. More: [Vault](../components/vault.md), [DR Vault](../components/dr.md).
 
 ## The components
 
-One line per component, with **−** and **+**:
+One line per component: what it is, whether its server is Windows or Linux, and **-** and **+** for how many.
 
 | Line | Component |
 |---|---|
-| PVWA (web portal) | [PVWA](../components/pvwa.md) |
-| CPM (password changes) | [CPM](../components/cpm.md) |
-| PSM (session recording) | [PSM](../components/psm.md) |
-| PSMP (SSH sessions) | [PSM for SSH](../components/psmp.md) |
-| HTML5 Gateway (sessions in the browser) | [HTML5 Gateway](../components/html5gw.md) |
-| PTA (threat analytics) | [PTA](../components/pta.md) |
+| PVWA, web portal | [PVWA](../components/pvwa.md) |
+| CPM, password changes | [CPM](../components/cpm.md) |
+| PSM, session recording | [PSM](../components/psm.md) |
+| PSMP, SSH sessions | [PSM for SSH](../components/psmp.md) |
+| HTML5 Gateway, sessions in the browser | [HTML5 Gateway](../components/html5gw.md) |
+| PTA, threat analytics | [PTA](../components/pta.md) |
 
-A new lab starts with one PVWA, one CPM and one PSM. Zero leaves a component out. Up to two of each, with
-**Advanced** up to four; two of each were tested, and the Vault license decides how many can register. PTA is
-the exception: one per lab (see [PTA](../components/pta.md)). A line
-whose installer was not found on the Media step says *no installer in the media folder*: set it to zero, or go
-back and add the installer.
+A new lab starts with one PVWA, one CPM and one PSM. Zero leaves a component out. Up to four of each; two of
+each were tested, and the Vault license decides how many can register. PTA is the exception: one per lab (see
+[PTA](../components/pta.md)).
 
-Next does not go on while something does not fit. The window says what, for example:
+**Next: media** does not go on while something does not fit. The window says what, for example:
 
-- PTA connects to PVWA: add a PVWA. PTA also needs a PSMP package in the media (it holds the CyberArk package
-  signing key), even without a PSMP in the lab.
-- The HTML5 Gateway opens PSM sessions and is entered into PVWA: add a PVWA, and with a new Vault also a PSM. It also needs the PACLI
-  package in the media.
-- A component that has no installer in the media.
+- PTA connects to PVWA: add a PVWA.
+- The HTML5 Gateway opens PSM sessions and is entered into PVWA: add a PVWA, and with a new Vault also a PSM.
+
+Whether your media holds an installer for everything you chose is looked at on the next step.
 
 ## Server for CPM
 
@@ -54,7 +54,13 @@ In a lab with PSMP and an HTML5 Gateway, **Install the HTML5 Gateway on the PSM 
 less)** is switched on. Switch it off to give the gateway a Linux server of its own; the Servers step then has
 one more line. Without a PSMP in the lab the gateway always has a server of its own.
 
-## Active Directory (Advanced only)
+## More options: Active Directory, hardening
+
+Press the line **More options: Active Directory, hardening** under the components.
+
+![More options of the Lab step: the domain choices and the vendor hardening](../assets/window/07-lab-more.png)
+
+### Active Directory
 
 - **No domain**: the servers stay as they are.
 - **New domain**: one more server becomes the domain controller of a new forest. The PVWA, CPM and PSM servers
@@ -66,8 +72,12 @@ one more line. Without a PSMP in the lab the gateway always has a server of its 
 With a domain, enter its **DNS name of the domain**, for example `pam.lab`. Vault servers are never joined to
 a domain. More: [Active Directory](../components/ad.md).
 
-## Name of the lab
+### Hardening
 
-Installations are listed under this name. Letters, digits, dot, dash and underscore.
+**Apply the vendor hardening** is off by default: everything is installed and registered, and the servers keep
+their Windows and Linux settings. Switched on, every server is also hardened the way CyberArk prescribes (the
+Vault firewall and services, PVWA, CPM, PSM, PSMP, and the hardening GPOs of a new domain), after the
+installation works. The summary before the installation and the question **Install the lab?** say which of the
+two the lab gets. More: [Lab and Secure profiles](../concepts/profiles.md).
 
-Next: [Step 3: Servers](servers.md).
+Next: [Step 2: Media](media.md).

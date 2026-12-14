@@ -1,6 +1,8 @@
-# Step 1: Media
+# Step 2: Media
 
-*Where is the installer media?* Say where your CyberArk download and your license file lie, and where your Vault keys are.
+*Where is the installer media?* Say where your CyberArk download and your license file lie, and for a new Vault
+where your Vault keys are. The lab was chosen on the step before, so this step knows what it needs: before
+anything is added it says *This lab needs: ...*.
 
 ![The Media step before anything is added](../assets/window/03-media-empty.png)
 
@@ -36,25 +38,37 @@ found, so move or extract the media to a short folder such as `C:\CyberArkMedia`
 place that is likely to cause trouble: a path longer than 80 characters (the installers of a bundle, once
 extracted, add about 170 characters below it) or a folder inside OneDrive.
 
-![The places that were added, each with what was found there](../assets/window/04-media-sources.png)
+![A place that was added, and on the right what the lab needs from it](../assets/window/04-media-sources.png)
 
-## What was found
+## What this lab needs
 
-The card **What was found** has one line per part: *found* or *not found*, what it is with its version and file
-name, and where it was found (the place you added, and the ZIP it lies inside).
+The card **What this lab needs** has one line for every part the chosen lab cannot be installed without: the
+installer of the Vault, of a DR Vault and of every component you set to one or more. PTA also needs a PSMP
+package (it holds the CyberArk package signing key), and an HTML5 Gateway needs the PACLI package. For a new
+Vault the license (`license.xml`) and the Visual C++ runtimes have a line too.
 
-- **The check box in front of a part** includes it in the lab or leaves it out: the Vault (off: you add
-  components to a Vault you already have), Disaster Recovery, PVWA, CPM, PSM, PSMP, the HTML5 Gateway and PTA.
-  On the Lab step you can still set how many of each.
-- **Include every part that was found** switches on every part that has an installer.
-- **Change...** uses another file for that line: type or paste its path and press **Use this file**, or press
-  **Choose a file...**.
-  The line then says *your choice*. Your choice stays when the window looks through the media again; **Use
-  found** under **Change...** goes back to what the window found.
+Each line says *found*, *your choice* or *missing* (*not found* on the license and runtime lines), what the file is with its version and name, and where it was
+found (the place you added, and the ZIP it lies inside). The card's heading counts them, for example *4 of 4
+needed parts found*. There is nothing to tick: what the lab has is decided on the Lab step. To leave a part out,
+go **Back** and set it to zero.
+
+**Change...** is shown only on a line that needs you:
+
+- the part was not found: point at its file;
+- several different files were found for it: pick another one than the window took;
+- a copy of it is damaged;
+- you chose its file yourself: **Use found** under **Change...** goes back to what the window found.
+
+Type or paste the path and press **Use this file**, or press **Choose a file...**. The line then says *your
+choice*, and your choice stays when the window looks through the media again.
+
+Under the card a box says *Everything this lab needs was found.*, or *Not found for this lab:* with the parts
+that are missing. What was found and is no part of this lab is named in one line below it (*Also found, not part
+of this lab: ...*).
+
+![What the lab needs, each part with its file and the place it was found in](../assets/window/05-media-found.png)
 
 The table keeps each file name and place to one line; point at it to read it in full.
-
-![What was found, with every part included and one file chosen with Change...](../assets/window/05-media-found.png)
 
 The window looks for:
 
@@ -67,11 +81,18 @@ The window looks for:
 | Vault license | `license.xml` |
 | Visual C++ runtimes for the Vault | `VC_redist.x64.exe`, `VC_redist.x86.exe`; also taken from the PVWA, CPM or PSM package |
 
+The list is also in the window, behind **What the window looks for**.
+
 When several versions of a part are found, the highest version is used. A package that is not a complete ZIP
 file (cut off or damaged) is not used when
 another copy is there. Its line then says *Not used, because damaged*; when it is the only copy it says
 *DAMAGED* and you should download it again. Use **Change...** to pick another file; see also
 [HTML5 Gateway: media](../components/html5gw.md#media).
+
+A new Vault needs a few more files than this step can see: the response templates and the Visual C++ 2013
+runtime from the "Vault Ansible Role" ZIP of the CyberArk media. Keep that ZIP in the folder you add. When one
+of these files is missing, the plan check on the next step says so (*The plan has problems*), with the file and
+where it comes from.
 
 ## Vault keys
 
@@ -82,19 +103,14 @@ from `master`). The files are copied to the Vault server, checked there against 
 then placed in `C:\Keys`. Keys that are already in `C:\Keys` are never replaced: the step stops instead. A DR
 Vault gets the same keys from the Primary Vault.
 
-Whether the lab gets a new Vault is chosen on the next step, so **Next** does not wait for the folder here; a
-folder that does not exist is refused at once. The Lab step does not let a new Vault go on without the keys
-folder: it asks you to enter it here. When you add components to a Vault you already have, no keys are needed
-and the card is not shown.
+The card is shown only for a lab with a new Vault, and **Next** then waits for the folder (*A new Vault needs
+your Vault keys: enter their folder.*). When you add components to a Vault you already have, no keys are needed.
 
-## What is still missing
+## When Next goes on
 
-A box says whether the lab chosen on the next step has everything: *Everything the chosen lab needs was found*,
-or *Not found yet for the lab that is chosen:* with the parts that are missing. Add the folder or file that
-holds them, or leave those parts out of the lab on the next step.
-
-**Next: lab** goes on as soon as at least one CyberArk installer was recognised. The Lab step then
-does not let you go on with a component that has no installer, or with a new Vault without the keys folder. **Back** brings you here again.
+**Next: servers** goes on when everything the lab needs was found and, for a new Vault, the keys folder is
+given. Otherwise the page lists what is missing: add the folder or file that holds it, or go **Back** and leave
+that part out of the lab.
 
 If nothing is recognised (*No CyberArk installer was recognised*), the usual cause is an unpacked copy: add the
 folder with the ZIP files as downloaded from CyberArk.
@@ -108,4 +124,4 @@ $media = Get-PASMediaInventory -Path D:\CyberArk, D:\Licenses | Get-PASMediaSele
 
 See [Media commands](../commands/media.md).
 
-Next: [Step 2: Lab](lab.md).
+Next: [Step 3: Servers and install](servers.md).

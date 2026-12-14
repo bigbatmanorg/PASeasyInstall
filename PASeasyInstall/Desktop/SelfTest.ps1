@@ -10,27 +10,28 @@
 #   media            folder with the installer media
 #   mediaSources     more folders or files that are added after 'media', one after the other
 #   removedMedia     a folder or file that is added and then removed again (its items must go with it)
-#   includeAll       true: the media step's "Include every part that was found" is switched on
-#   mediaChange      { "kind": "License", "path": "..." }: "Change..." on that row, the path typed, "Use this file"
+#   mediaChange      { "kind": "License", "path": "..." }: "Change..." on that row, the path typed, "Use this file".
+#                    A row with one good file offers no "Change...": the walk then adds the path as media first
 #   keysFolder       the folder with the Vault keys, typed into the Vault keys box (needed for a new Vault)
 #   separateCpm      true: CPM gets a server of its own (the check box of the Lab step is switched off)
 #   separateGateway  true: the HTML5 Gateway gets a server of its own (the check box of the Lab step is switched off)
-#   hardening        true: 'Apply the vendor hardening' is switched on (needs advanced). Default (3.0): off, and
-#                    the review step and the confirmation must say that the servers will not be hardened
+#   hardening        true: 'Apply the vendor hardening' (Lab step, More options) is switched on. Default (3.0):
+#                    off, and the summary and the confirmation must say that the servers will not be hardened
 #   labFile          a saved lab file: it is opened first, as "Open a saved lab file" does, and the walk goes on
-#                    from the Media step with the choices of that file (preset, counts and domain are then left out)
+#                    with the choices of that file (preset, counts and the lab name are then left out)
 #   labName          name of the lab (Mock backend: a name with "fail" makes the first install step fail)
 #   preset           legacy mock fixture only; mapped to counter clicks (no preset tiles in the UI)
-#   existingVault    address of an existing Vault (Advanced option)
+#   existingVault    address of a Vault that exists already ("Vault I already have" on the Lab step)
 #   domain           { "mode": "New" or "Existing", "name": "pam.lab" }; its form line is servers.dc or servers.domain
 #   counts           desired component counters: { "PVWA": 1, "CPM": 0, "PSM": 0, "PSMP": 1, "HTML5GW": 0, "PTA": 0 }
-#   advanced         true: switch Advanced on at the Servers step and keep it on
+#   advanced         no longer used: the window has no Advanced switch; the walk always opens "More options"
 #   servers          { "<slot key>": { "name": "...", "address": "..." } }; slot keys as in Get-PASUIServerSlots.
 #                    Left out: made-up addresses 192.0.2.x (Mock backend only)
-#   servers.<key>.password   a password for that one server (default: the walk's password)
+#   servers.<key>.password   a password for that one server (default: the walk's password, typed once for all
+#                    servers of a kind when the lab has two or more of them)
 #   expectServerProblem  a pattern: the server check must fail and show it; the walk ends there
-#   stopAfter        'review': end the walk on the review step, install nothing
-#                    'stopped': press "Stop the installation" (Advanced) while it runs, check that it stopped, end
+#   stopAfter        'review': end the walk when the servers are checked and ready, install nothing
+#                    'stopped': press "Stop the installation" while it runs, check that it stopped, end
 #   timeoutMinutes   how long to wait for the installation (default 5)
 #   openRun          a run id: only open that installation from the start page and check the lab
 #   retryAfterFailure  true: when the installation stops with an error, press "Try this step again" at once
@@ -42,7 +43,7 @@
 #   snapshots        folder that receives every screen as a PNG file
 #   width, height    size of the window for the walk (default: the size of Window.xaml, 1280 x 800; a walk
 #                    never runs maximized)
-#   controller       the address of this computer shown in the Advanced view (default: the real one)
+#   controller       the address of this computer (default: the real one)
 #   hideBadge        true: the Simulation badge is not drawn (screenshots for the documentation)
 #   midShotSeconds   wait this long on the installation page, then keep the screen as 6-run-midway
 # One password is used for every account and Vault password of the walk. It comes from
@@ -283,10 +284,8 @@ function Invoke-PASUITestWalk {
     if ($Scenario.PSObject.Properties['timeoutMinutes']) {
         $timeout = [int]$Scenario.timeoutMinutes
     }
-    $advanced = ($Scenario.PSObject.Properties['advanced'] -and [bool]$Scenario.advanced)
 
     Assert-PASUIShown 'view' 'Build a CyberArk PAM lab' 'start page'
-    Assert-PASUITest ($ui.NavAdvanced.Visibility -ne 'Visible') 'no Advanced switch on the start page'
     Assert-PASUITest (($ui.SimBadge.Visibility -eq 'Visible') -eq ([string]$S.Backend -eq 'Mock')) 'the Simulation badge is shown only with the simulated installer'
     Save-PASUISnapshot '1-start'
     if ($Scenario.PSObject.Properties['openRun']) {
@@ -303,17 +302,105 @@ function Invoke-PASUITestWalk {
 
     $fromFile = [bool]$Scenario.PSObject.Properties['labFile']
     if ($fromFile) {
-        # What "Open a saved lab file" does once the file is chosen.
+        # What "Open a saved lab file" does once the file is chosen: the choices of the file are made, and
+        # the window asks for the media. The walk looks at the Lab step first, as a user may.
         Open-PASUILabFile ([string]$Scenario.labFile)
         Wait-PASUITestIdle
         Assert-PASUIShown 'notice' 'Lab file opened' 'a saved lab file opens'
+        Assert-PASUIShown 'view' 'Where is the installer media' 'a saved lab file opens on the media step'
         $labName = [string]$S.LabName
+        Invoke-PASUITestClick 'act-back'
     } else {
         Invoke-PASUITestClick 'act-new'
     }
+
+    # ---- step 1: what the lab has
+    Assert-PASUIShown 'view' 'What should the lab have' 'lab step'
+    Assert-PASUITest ([string]$S.Preset -eq 'custom') 'the lab wizard always uses direct component selection'
+    Assert-PASUITest (-not (Find-PASUIControl $ui.Shell 'opt-advanced')) 'there is no Advanced switch'
+    if (-not $fromFile) {
+        Set-PASUITestField 'f-labname' $labName
+    }
+    if (-not $fromFile -and $Scenario.PSObject.Properties['preset']) {
+        # Older mock fixtures use a preset name to describe their desired topology;
+        # exercise the real user-facing counters instead of removed preset buttons.
+        $legacyPreset = @((Get-PASUIPresets) | Where-Object { $_.Id -eq [string]$Scenario.preset })
+        if ($legacyPreset.Count -and $legacyPreset[0].Counts) {
+            $legacy = $legacyPreset[0]
+            if ($S.VaultMode -ne $legacy.VaultMode) {
+                Invoke-PASUITestClick ('vault-' + [string]$legacy.VaultMode)
+            }
+            foreach ($type in $script:PASUIComponentTypes) {
+                $wanted = [int]$legacy.Counts[$type]
+                while ([int]$S.Counts[$type] -lt $wanted) {
+                    Invoke-PASUITestClick "cnt-$type-inc"
+                }
+                while ([int]$S.Counts[$type] -gt $wanted) {
+                    Invoke-PASUITestClick "cnt-$type-dec"
+                }
+            }
+        }
+    }
+    $existing = ''
+    if ($Scenario.PSObject.Properties['existingVault']) {
+        $existing = [string]$Scenario.existingVault
+    }
+    if ($existing) {
+        Invoke-PASUITestClick 'vault-Existing'
+        Assert-PASUITest ($S.VaultMode -eq 'Existing') 'a Vault that exists already can be chosen'
+    }
+    if ($Scenario.PSObject.Properties['counts']) {
+        foreach ($type in $script:PASUIComponentTypes) {
+            if (-not $Scenario.counts.PSObject.Properties[$type]) {
+                continue
+            }
+            $wanted = [int]$Scenario.counts.PSObject.Properties[$type].Value
+            while ([int]$S.Counts[$type] -lt $wanted) {
+                Invoke-PASUITestClick "cnt-$type-inc"
+            }
+            while ([int]$S.Counts[$type] -gt $wanted) {
+                Invoke-PASUITestClick "cnt-$type-dec"
+            }
+        }
+    }
+    if ($Scenario.PSObject.Properties['separateCpm'] -and [bool]$Scenario.separateCpm) {
+        Assert-PASUIShown 'view' 'Install CPM on the PVWA server' 'every lab with PVWA and CPM offers a server of its own for CPM'
+        Invoke-PASUITestClick 'f-colocate'
+        Assert-PASUITest (@(Get-PASUIServerSlots $S | Where-Object { $_.Key -eq 'cpm1' }).Count -eq 1) 'CPM has a server of its own'
+    }
+    if ($Scenario.PSObject.Properties['separateGateway'] -and [bool]$Scenario.separateGateway) {
+        Assert-PASUIShown 'view' 'Install the HTML5 Gateway on the PSM for SSH server' 'a lab with PSM for SSH and a gateway offers a server of its own for the gateway'
+        Invoke-PASUITestClick 'f-colocate-gw'
+        Assert-PASUITest (@(Get-PASUIServerSlots $S | Where-Object { $_.Key -eq 'gw1' }).Count -eq 1) 'the HTML5 Gateway has a server of its own'
+    }
+    Save-PASUISnapshot '2-lab'
+    # The domain and the vendor hardening are behind "More options"; it is closed while both are the default.
+    if ([string]$R['More-lab'].Visibility -ne 'Visible') {
+        Assert-PASUITest (-not ((Get-PASUIShownText (Get-PASUITestRegion 'view')) -cmatch 'Apply the vendor hardening')) 'the choices most labs never need are not shown at first'
+        Invoke-PASUITestClick 'more-lab'
+    }
+    Assert-PASUIShown 'view' 'Apply the vendor hardening' 'More options offers the vendor hardening'
+    Assert-PASUIShown 'view' 'New domain' 'More options offers a domain'
+    if ($Scenario.PSObject.Properties['domain']) {
+        Invoke-PASUITestClick ('domain-' + [string]$Scenario.domain.mode)
+        Assert-PASUIShown 'view' 'DNS name of the domain' 'domain chosen, and More options stays open'
+        Set-PASUITestField 'f-domainname' ([string]$Scenario.domain.name)
+    }
+    # 3.0: the vendor hardening is off unless the operator switches it on.
+    $hardened = ($Scenario.PSObject.Properties['hardening'] -and [bool]$Scenario.hardening)
+    $unhardened = -not $hardened
+    if ([bool]$S.Hardening -ne $hardened) {
+        Invoke-PASUITestClick 'f-hardening'
+    }
+    Assert-PASUITest ([bool]$S.Hardening -eq $hardened) ('the vendor hardening is switched ' + $(if ($hardened) { 'on' } else { 'off' }))
+    Save-PASUISnapshot '2-lab-more' -Bottom
+
+    # ---- step 2: the media this lab needs
+    Invoke-PASUITestClick 'act-next'
     Assert-PASUIShown 'view' 'Where is the installer media' 'media step'
-    Assert-PASUIShown 'view' 'add as many folders and single files as you need' 'the media step says that the media may lie in several places'
-    Save-PASUISnapshot '2-media-empty'
+    Assert-PASUIShown 'MediaResult' 'This lab needs: ' 'the media step says what the chosen lab needs'
+    Assert-PASUITest ([bool](Find-PASUIControl $ui.Shell 'f-keysfolder') -eq ($S.VaultMode -ne 'Existing')) 'the Vault keys are asked for a new Vault only'
+    Save-PASUISnapshot '3-media-empty'
     # A path is typed (or pasted) and added. The click must end at once, with the page saying that it looks.
     Set-PASUITestField 'f-mediapath' ([string]$Scenario.media)
     $mediaWatch = [Diagnostics.Stopwatch]::StartNew()
@@ -336,129 +423,60 @@ function Invoke-PASUITestWalk {
         Invoke-PASUITestClick 'act-media-add'
         $position = @($S.MediaSources).Count - 1
         Assert-PASUITest (@($S.MediaItems).Count -gt $before) 'the added source brought more items'
-        Save-PASUISnapshot '2-media-more'
+        Save-PASUISnapshot '3-media-more'
         Invoke-PASUITestClick ('act-media-remove-' + [string]$position)
         Assert-PASUITest (@($S.MediaSources).Count -eq $position -and @($S.MediaItems).Count -eq $before) 'a removed source takes its items with it'
     }
-    Assert-PASUIShown 'MediaResult' 'PVWA' 'media found'
+    Assert-PASUIShown 'MediaResult' 'What this lab needs' 'the media step lists what the lab needs'
     Assert-PASUIShown 'MediaResult' 'Found in' 'the result names the place every item was found in'
     Assert-PASUITest (-not [bool]$window.AllowDrop) 'nothing can be dropped on the window'
-    Assert-PASUIShown 'MediaResult' 'Include every part that was found' 'one box includes every part that was found'
-    Assert-PASUITest ([bool](Find-PASUIControl $ui.Shell 'media-use-Vault')) 'every part has its own check box'
-    if ($Scenario.PSObject.Properties['includeAll'] -and $Scenario.includeAll) {
-        Invoke-PASUITestClick 'media-all'
-        $left = @($script:PASUIMediaParts | Where-Object { $S.MediaSelection.ContainsKey($_) -and -not (Test-PASUIPartIncluded $S $_) })
-        Assert-PASUITest (-not $left.Count) 'the box includes every part that was found'
+    Assert-PASUITest (-not (Find-PASUIControl $ui.Shell 'media-all') -and -not (Find-PASUIControl $ui.Shell 'media-use-PVWA')) 'the media step has no boxes to tick: the Lab step decides what the lab has'
+    $shownKinds = @(Get-PASUIMediaRows $S | Where-Object { -not $_.Needed -and $_.Found -and [string]$_.Kind -notin @('License', 'Prerequisite') })
+    foreach ($row in $shownKinds) {
+        Assert-PASUITest (-not (Find-PASUIControl $ui.Shell ('act-media-change-' + [string]$row.Kind))) "$($row.Label) is not part of the lab and has no row"
     }
     if ($Scenario.PSObject.Properties['mediaChange']) {
         $kind = [string]$Scenario.mediaChange.kind
+        if (-not (Find-PASUIControl $ui.Shell ('act-media-change-' + $kind))) {
+            # One file was found and nothing is wrong with it: there is nothing to change. The other file is
+            # added like any media; with two files to choose from, the row offers "Change...".
+            Set-PASUITestField 'f-mediapath' ([string]$Scenario.mediaChange.path)
+            Invoke-PASUITestClick 'act-media-add'
+        }
         Invoke-PASUITestClick ('act-media-change-' + $kind)
         Set-PASUITestField 'f-media-override' ([string]$Scenario.mediaChange.path)
-        Save-PASUISnapshot '2-media-change' -Region 'MediaResult'
+        Save-PASUISnapshot '3-media-change' -Region 'MediaResult'
         Invoke-PASUITestClick 'act-media-use'
         Assert-PASUITest ($S.MediaManual.ContainsKey($kind) -and [string]$S.MediaSelection[$kind].Path -like ([string]$Scenario.mediaChange.path + '*')) "the file chosen for $kind is used"
         Assert-PASUIShown 'MediaResult' 'your choice' 'the row says that the file was chosen by hand'
     }
-    if ($Scenario.PSObject.Properties['keysFolder']) {
-        # The Vault is chosen on the lab step: the media step lets a lab with an existing Vault go on without keys.
-        Assert-PASUITest (-not @(Get-PASUIInputIssues $S 'media').Count) 'the media step does not ask for keys before the Vault is chosen'
-        if ($S.VaultMode -ne 'Existing') {
-            Assert-PASUITest (@(Get-PASUIInputIssues $S 'lab') -match 'Vault keys').Count 'a new Vault needs the keys folder'
+    if ($S.VaultMode -ne 'Existing') {
+        Assert-PASUITest (@(Get-PASUIInputIssues $S 'media') -match 'Vault keys').Count 'a new Vault needs the keys folder'
+        if ($Scenario.PSObject.Properties['keysFolder']) {
+            Set-PASUITestField 'f-keysfolder' ([string]$Scenario.keysFolder)
+            Assert-PASUITest (-not (@(Get-PASUIInputIssues $S 'media') -match 'keys').Count) 'the keys folder is accepted'
+            Assert-PASUITest ([string](Get-PASUIPlanArguments).KeysFolder -eq [string]$Scenario.keysFolder) 'the keys folder goes to the installer'
         }
-        Set-PASUITestField 'f-keysfolder' ([string]$Scenario.keysFolder)
-        Assert-PASUITest (-not @(Get-PASUIInputIssues $S 'media').Count) 'the keys folder is accepted'
-        Assert-PASUITest ([string](Get-PASUIPlanArguments).KeysFolder -eq [string]$Scenario.keysFolder) 'the keys folder goes to the installer'
+    } else {
+        Assert-PASUITest (-not (@(Get-PASUIInputIssues $S 'media') -match 'keys').Count) 'a lab with a Vault that exists asks for no keys'
     }
-    Save-PASUISnapshot '2-media'
-    Save-PASUISnapshot '2-media-found' -Region 'MediaResult'
+    Save-PASUISnapshot '3-media'
+    Save-PASUISnapshot '3-media-found' -Region 'MediaResult'
 
-    Invoke-PASUITestClick 'act-next'
-    Assert-PASUIShown 'view' 'Choose the lab components' 'lab step'
-    Assert-PASUITest ($ui.OptAdvanced.Visibility -eq 'Visible') 'Advanced options can always be opened from the lab step'
-    Assert-PASUITest ([string]$S.Preset -eq 'custom') 'the lab wizard always uses direct component selection'
-    if (-not $fromFile -and $Scenario.PSObject.Properties['preset']) {
-        # Older mock fixtures use a preset name to describe their desired topology;
-        # exercise the real user-facing counters instead of removed preset buttons.
-        $legacyPreset = @((Get-PASUIPresets) | Where-Object { $_.Id -eq [string]$Scenario.preset })
-        if ($legacyPreset.Count -and $legacyPreset[0].Counts) {
-            $legacy = $legacyPreset[0]
-            if ($S.VaultMode -ne $legacy.VaultMode) { Invoke-PASUITestClick ('vault-' + [string]$legacy.VaultMode) }
-            foreach ($type in $script:PASUIComponentTypes) {
-                $wanted = [int]$legacy.Counts[$type]
-                while ([int]$S.Counts[$type] -lt $wanted) { Invoke-PASUITestClick "cnt-$type-inc" }
-                while ([int]$S.Counts[$type] -gt $wanted) { Invoke-PASUITestClick "cnt-$type-dec" }
-            }
-        }
-    }
-    if ($advanced -and -not $S.Advanced) { Invoke-PASUITestClick 'opt-advanced' }
-    $existing = ''
-    if ($Scenario.PSObject.Properties['existingVault']) {
-        $existing = [string]$Scenario.existingVault
-    }
-    if ($existing) {
-        if (-not $S.Advanced) { Invoke-PASUITestClick 'opt-advanced' }
-        Invoke-PASUITestClick 'vault-Existing'
-        Assert-PASUIShown 'view' 'Use existing Vault' 'advanced existing Vault topology'
-    }
-    if ($Scenario.PSObject.Properties['counts']) {
-        foreach ($type in $script:PASUIComponentTypes) {
-            if (-not $Scenario.counts.PSObject.Properties[$type]) {
-                continue
-            }
-            $wanted = [int]$Scenario.counts.PSObject.Properties[$type].Value
-            while ([int]$S.Counts[$type] -lt $wanted) {
-                Invoke-PASUITestClick "cnt-$type-inc"
-            }
-            while ([int]$S.Counts[$type] -gt $wanted) {
-                Invoke-PASUITestClick "cnt-$type-dec"
-            }
-        }
-    }
-    if ($Scenario.PSObject.Properties['domain']) {
-        if (-not $S.Advanced) { Invoke-PASUITestClick 'opt-advanced' }
-        Invoke-PASUITestClick ('domain-' + [string]$Scenario.domain.mode)
-        Assert-PASUIShown 'view' 'DNS name of the domain' 'domain chosen'
-        Set-PASUITestField 'f-domainname' ([string]$Scenario.domain.name)
-    }
-    if ($Scenario.PSObject.Properties['separateCpm'] -and [bool]$Scenario.separateCpm) {
-        Assert-PASUIShown 'view' 'Install CPM on the PVWA server' 'every lab with PVWA and CPM offers a server of its own for CPM'
-        Invoke-PASUITestClick 'f-colocate'
-        Assert-PASUITest (@(Get-PASUIServerSlots $S | Where-Object { $_.Key -eq 'cpm1' }).Count -eq 1) 'CPM has a server of its own'
-    }
-    if ($Scenario.PSObject.Properties['separateGateway'] -and [bool]$Scenario.separateGateway) {
-        Assert-PASUIShown 'view' 'Install the HTML5 Gateway on the PSM for SSH server' 'a lab with PSM for SSH and a gateway offers a server of its own for the gateway'
-        Invoke-PASUITestClick 'f-colocate-gw'
-        Assert-PASUITest (@(Get-PASUIServerSlots $S | Where-Object { $_.Key -eq 'gw1' }).Count -eq 1) 'the HTML5 Gateway has a server of its own'
-    }
-    if (-not $fromFile) {
-        Set-PASUITestField 'f-labname' $labName
-    }
-    Save-PASUISnapshot '3-lab'
-    Save-PASUISnapshot '3-lab-bottom' -Bottom
-
+    # ---- step 3: the servers, the check, and Install
     Invoke-PASUITestClick 'act-next'
     Assert-PASUIShown 'view' 'Which servers' 'servers step'
+    Assert-PASUIShown 'bar' 'Check the servers|\bCheck$' 'the button of the last step checks the servers first'
     # Saving is always in the navigation (only its icon in a narrow window), and in the page header when there is room.
     $save = Find-PASUIControl $ui.NavActions 'act-save'
     Assert-PASUITest ($save -and $save.IsEnabled -and $save.IsVisible) 'the Servers step offers to save the entries'
     Invoke-PASUITestClick 'act-next'
     Assert-PASUIShown 'ServersIssues' 'Enter the (address|password)' 'missing entries are listed'
-    if ($advanced) {
-        # Advanced may already be on from the Lab step (existing Vault, domain): pressing it again would switch it off.
-        if (-not $S.Advanced) {
-            Invoke-PASUITestClick 'opt-advanced'
-        }
-        # 3.0: no address of this computer is asked (no controller-scoped firewall or RDP policy).
-        Assert-PASUITest (-not ((Get-PASUIShownText (Get-PASUITestRegion 'view')) -cmatch 'Address of this computer')) 'the advanced view asks for no address of this computer'
-        Assert-PASUIShown 'view' 'Apply the vendor hardening' 'the advanced view offers the vendor hardening'
-    }
-    # 3.0: the vendor hardening is off unless the operator switches it on (Advanced).
-    $hardened = ($Scenario.PSObject.Properties['hardening'] -and [bool]$Scenario.hardening)
-    $unhardened = -not $hardened
-    if ($advanced -and [bool]$S.Hardening -ne $hardened) {
-        Invoke-PASUITestClick 'f-hardening'
-    }
-    Assert-PASUITest ([bool]$S.Hardening -eq $hardened) ('the vendor hardening is switched ' + $(if ($hardened) { 'on' } else { 'off' }))
+    # 3.0: no address of this computer is asked (no controller-scoped firewall or RDP policy).
+    Invoke-PASUITestClick 'more-servers'
+    Assert-PASUIShown 'view' 'Registered company' 'More options of the Servers step holds who installs'
+    Assert-PASUITest (-not ((Get-PASUIShownText (Get-PASUITestRegion 'view')) -cmatch 'Address of this computer')) 'no address of this computer is asked'
+    Invoke-PASUITestClick 'more-servers'
     if ($existing) {
         Set-PASUITestField 'f-existing' $existing
     }
@@ -481,13 +499,26 @@ function Invoke-PASUITestWalk {
             Set-PASUITestField "srv-$($slot.Key)-name" ([string]$entry.name)
         }
     }
+    # Two or more servers of a kind: one password for all of them, typed once. A server gets a password of
+    # its own only when the scenario gives it one, or when it is the only one of its kind.
+    $sharedKinds = @(Get-PASUISharedKinds $S)
+    foreach ($kind in $sharedKinds) {
+        Set-PASUITestPassword ('all-' + $kind.ToLowerInvariant() + '-pass') $password
+    }
     foreach ($slot in Get-PASUIServerSlots $S) {
-        $slotPassword = $password
+        $own = $null
         if ($Scenario.PSObject.Properties['servers'] -and $Scenario.servers.PSObject.Properties[$slot.Key] -and
             $Scenario.servers.PSObject.Properties[$slot.Key].Value.PSObject.Properties['password']) {
-            $slotPassword = [string]$Scenario.servers.PSObject.Properties[$slot.Key].Value.password
+            $own = [string]$Scenario.servers.PSObject.Properties[$slot.Key].Value.password
         }
-        Set-PASUITestPassword "srv-$($slot.Key)-pass" $slotPassword
+        if ($null -eq $own -and (Get-PASUISharedAccount $S $slot)) {
+            Assert-PASUITest ((Get-PASUISlotValue $S $slot 'Password') -eq 'set' -and -not (Get-PASUISlotValue $S $slot 'Password' -Own)) "the $($slot.Roles) server uses the password given for all $($slot.Os) servers"
+            continue
+        }
+        if ($null -eq $own) {
+            $own = $password
+        }
+        Set-PASUITestPassword "srv-$($slot.Key)-pass" $own
     }
     foreach ($field in Get-PASUIVaultSecrets $S) {
         Set-PASUITestPassword "sec-$($field.Key)" $password
@@ -517,20 +548,20 @@ function Invoke-PASUITestWalk {
         Remove-Item -LiteralPath $labFilePath -ErrorAction SilentlyContinue
     }
     $ui.Page.ScrollToTop()
-    $ui.Page.ScrollToTop()
-    $typed = (@($S.Slots.Values | ForEach-Object { [string]$_['Password'] }) + @($S.Secrets.Values | ForEach-Object { [string]$_ })) | Where-Object { $_ -and $_ -ne 'set' }
+    $typed = (@($S.Slots.Values | ForEach-Object { [string]$_['Password'] }) + @($S.Secrets.Values | ForEach-Object { [string]$_ }) + @($S.Shared.Values | ForEach-Object { [string]$_['Password'] })) | Where-Object { $_ -and $_ -ne 'set' }
     Assert-PASUITest (-not @($typed).Count) 'the window keeps no typed password as text'
+    Assert-PASUITest (-not (Test-PASUIReadyToInstall $S)) 'nothing can be installed before the servers were checked'
 
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $ticks = $script:PASUITest.Ticks
     Invoke-PASUITestClick 'act-next' -NoWait
     # The click must end at once, with the window saying that it checks the servers.
-    Write-PASUITestLine ("INFO the click on Next returned after {0:N0} ms" -f $watch.Elapsed.TotalMilliseconds)
-    Assert-PASUITest ([bool]$S.Checking -or [bool]$S.Preflight -or $S.Screen -eq 'review') 'the window says at once that it checks the servers'
+    Write-PASUITestLine ("INFO the click on Check the servers returned after {0:N0} ms" -f $watch.Elapsed.TotalMilliseconds)
+    Assert-PASUITest ([bool]$S.Checking -or [bool]$S.Preflight) 'the window says at once that it checks the servers'
     if ($S.Checking) {
         Assert-PASUIShown 'notice' 'Checking the servers' 'the message line names the server check'
-        Assert-PASUITest (-not $ui.BtnNext.IsEnabled) 'Next is disabled while the servers are checked'
-        Save-PASUISnapshot '4-servers-checking' -Bottom
+        Assert-PASUITest (-not $ui.BtnNext.IsEnabled) 'the button is disabled while the servers are checked'
+        Save-PASUISnapshot '4-servers-checking'
     }
     Wait-PASUITestIdle 900
     $seconds = [Math]::Max(0.1, $watch.Elapsed.TotalSeconds)
@@ -541,49 +572,77 @@ function Invoke-PASUITestWalk {
         # The walk ends here: the check must refuse to go on and say why.
         Assert-PASUIShown 'view' 'Which servers' 'the window stays on the servers step'
         Assert-PASUIShown 'PreflightResult' ([string]$Scenario.expectServerProblem) 'the server problem is shown'
-        Save-PASUISnapshot '4-servers-problem' -Bottom
+        Assert-PASUITest (-not (Test-PASUIReadyToInstall $S)) 'nothing can be installed while a server has a problem'
+        Assert-PASUIShown 'bar' 'Check the servers|\bCheck$' 'the button still checks the servers'
+        Save-PASUISnapshot '4-servers-problem'
         return
     }
-    if ($S.Screen -ne 'review') {
+    if (-not (Test-PASUIReadyToInstall $S)) {
         Write-PASUITestLine ('INFO server check result: ' + (Get-PASUIShownText (Get-PASUITestRegion 'PreflightResult')) + ' | ' + (Get-PASUIShownText $ui.Notice) + ' | ' + (Get-PASUIShownText (Get-PASUITestRegion 'ServersIssues')))
     }
-    Assert-PASUIShown 'view' 'Review and install' 'server check passed, review step'
+    Assert-PASUIShown 'view' 'Ready to install' 'server check passed: the same page is ready to install'
+    Assert-PASUIShown 'PreflightResult' 'What will be installed' 'the page shows what will be installed'
+    Assert-PASUIShown 'bar' 'Install the lab|\bInstall$' 'the button of the page installs now'
+    # An entry that changes takes the result away: the servers are checked again before anything is installed.
+    $firstSlot = @(Get-PASUIServerSlots $S)[0]
+    $firstAddress = Get-PASUISlotValue $S $firstSlot 'Address'
+    Set-PASUITestField "srv-$($firstSlot.Key)-addr" ($firstAddress + '9')
+    Wait-PASUIPump 60
+    Assert-PASUITest (-not (Test-PASUIReadyToInstall $S)) 'a changed entry takes the result of the check away'
+    Assert-PASUIShown 'bar' 'Check the servers|\bCheck$' 'after a change the button checks the servers again'
+    Set-PASUITestField "srv-$($firstSlot.Key)-addr" $firstAddress
+    # Leaving the step while the servers are checked: the lab can change meanwhile, so the result that
+    # arrives is thrown away and the servers are checked again.
+    Invoke-PASUITestClick 'act-next' -NoWait
+    if ($S.Checking) {
+        Invoke-PASUITestClick 'step-lab' -NoWait
+        Assert-PASUIShown 'view' 'What should the lab have' 'the steps can be opened while the servers are checked'
+        Invoke-PASUITestClick 'act-next' -NoWait
+        Invoke-PASUITestClick 'act-next' -NoWait
+        Wait-PASUITestIdle 900
+        Assert-PASUIShown 'view' 'Which servers' 'back on the servers step'
+        Assert-PASUITest (-not (Test-PASUIReadyToInstall $S)) 'a check that ran while the step was left does not make the lab ready'
+        Assert-PASUIShown 'bar' 'Check the servers|\bCheck$' 'after leaving the step the button checks the servers again'
+        Invoke-PASUITestClick 'act-next' -NoWait
+    }
+    Wait-PASUITestIdle 900
+    Assert-PASUIShown 'view' 'Ready to install' 'the servers are checked again and are ready'
     if ($Scenario.PSObject.Properties['stopAfter'] -and [string]$Scenario.stopAfter -eq 'review') {
-        Save-PASUISnapshot '5-review'
+        Save-PASUISnapshot '5-ready'
         return
     }
-    Assert-PASUIShown 'view' 'Install the lab' 'the plan is valid and can be installed'
     if ($unhardened) {
-        Assert-PASUIShown 'view' 'will NOT be hardened' 'the review step says that the servers will not be hardened'
+        Assert-PASUIShown 'PreflightResult' 'Hardening off: the servers keep their settings' 'the summary says that the servers will not be hardened'
         $applied = @($S.Configuration.security.overrides.Keys | Where-Object { [string]$_ -like '*.ApplyHardening' -and [bool]$S.Configuration.security.overrides[$_] })
         $execution = $S.Configuration['execution']
         $requested = ($execution -and $execution.Contains('hardening') -and [bool]$execution['hardening'])
         Assert-PASUITest (-not $applied.Count -and -not $requested) 'the configuration applies no vendor hardening'
     } else {
-        Assert-PASUITest (-not ((Get-PASUIShownText $ui.PageHost) -match 'will NOT be hardened')) 'a hardened lab shows no warning about hardening'
+        Assert-PASUIShown 'PreflightResult' 'Hardening on: the vendor hardening is applied' 'the summary says that the servers will be hardened'
     }
-    if ($advanced) {
-        Assert-PASUIShown 'view' 'New-PASLabConfiguration' 'the advanced view shows the same from PowerShell'
-    }
-    Save-PASUISnapshot '5-review'
-    if ($unhardened) {
-        Save-PASUISnapshot '5-review-not-hardened' -Region 'ReviewHardening'
-    }
-    Save-PASUISnapshot '5-review-bottom' -Bottom
+    Save-PASUISnapshot '5-ready'
+    Assert-PASUITest (-not ((Get-PASUIShownText (Get-PASUITestRegion 'view')) -cmatch 'New-PASLabConfiguration')) 'the PowerShell commands are not shown at first'
+    Invoke-PASUITestClick 'more-commands'
+    Assert-PASUIShown 'view' 'New-PASLabConfiguration' 'the same from PowerShell is one click away'
+    Invoke-PASUITestClick 'more-checks'
+    Assert-PASUIShown 'PreflightResult' 'ok' 'every check can be looked at line by line'
+    Save-PASUISnapshot '5-ready-more'
+    Save-PASUISnapshot '5-ready-bottom' -Bottom
 
-    Invoke-PASUITestClick 'act-install'
+    Invoke-PASUITestClick 'act-next'
     Assert-PASUIShown 'dialog' 'Install the lab\?' 'Install asks before it starts'
     if ($unhardened) {
         Assert-PASUIShown 'dialog' 'NOT be hardened' 'the confirmation says that the servers will not be hardened'
     }
-    Save-PASUISnapshot '5-review-confirm'
+    Save-PASUISnapshot '5-install-confirm'
     $watch = [Diagnostics.Stopwatch]::StartNew()
     Invoke-PASUITestClick 'dlg-yes' -NoWait
     Write-PASUITestLine ("INFO the window was free again {0:N1} seconds after Install" -f $watch.Elapsed.TotalSeconds)
     Wait-PASUITestIdle 600
     Write-PASUITestLine ("INFO the installation was started after {0:N0} seconds" -f $watch.Elapsed.TotalSeconds)
     Assert-PASUIShown 'view' ([regex]::Escape($labName)) 'run page'
-    $kept = @($PasswordBoxes.Values | Where-Object { $_.SecurePassword.Length }).Count + $S.Secrets.Count + @($S.Slots.Values | Where-Object { $_.ContainsKey('Password') }).Count
+    Assert-PASUITest (-not @($ui.NavItems.Children | Where-Object { [string]$_.Uid -like 'step-*' }).Count) 'the steps of the lab are not listed while an installation is open'
+    $kept = @($PasswordBoxes.Values | Where-Object { $_.SecurePassword.Length }).Count + $S.Secrets.Count + @($S.Slots.Values | Where-Object { $_.ContainsKey('Password') }).Count + @($S.Shared.Values | Where-Object { [string]$_['Password'] }).Count
     Assert-PASUITest (-not $kept) 'no typed password is kept after the installation started'
     Write-PASUITestLine "INFO run id $($S.RunId)"
     Wait-PASUIPump 1200
@@ -594,14 +653,15 @@ function Invoke-PASUITestWalk {
     }
     Assert-PASUITest ($R['RunLog'].Children.Count -gt 0) 'the activity log opens'
     Save-PASUISnapshot '6-run-installing'
-    if ($advanced) {
-        # The PowerShell commands of this installation stand under the servers, next to the activity log.
-        $column = $R['RunAdvanced'].Parent.Children
-        Assert-PASUITest ($column.IndexOf($R['RunComps'].Parent.Parent.Parent) -ge 0 -and $column.IndexOf($R['RunAdvanced']) -gt $column.IndexOf($R['RunComps'].Parent.Parent.Parent)) 'the commands of this installation stand under the servers'
-        Assert-PASUIShown 'RunAdvanced' 'Resume-PASRun' 'the advanced view shows how to continue the installation from PowerShell'
-        Save-PASUISnapshot '6-run-commands' -Region 'RunAdvanced'
-        $ui.Page.ScrollToTop()
-    }
+    # The PowerShell commands of this installation stand under the servers, behind a button.
+    $column = $R['RunAdvanced'].Parent.Children
+    Assert-PASUITest ($column.IndexOf($R['RunComps'].Parent.Parent.Parent) -ge 0 -and $column.IndexOf($R['RunAdvanced']) -gt $column.IndexOf($R['RunComps'].Parent.Parent.Parent)) 'the commands of this installation stand under the servers'
+    Assert-PASUITest (-not ((Get-PASUIShownText (Get-PASUITestRegion 'RunAdvanced')) -cmatch 'Resume-PASRun')) 'the commands of this installation are not shown at first'
+    Invoke-PASUITestClick 'more-run'
+    Assert-PASUIShown 'RunAdvanced' 'Resume-PASRun' 'one click shows how to continue the installation from PowerShell'
+    Save-PASUISnapshot '6-run-commands' -Region 'RunAdvanced'
+    Invoke-PASUITestClick 'more-run'
+    $ui.Page.ScrollToTop()
     if ($Scenario.PSObject.Properties['midShotSeconds']) {
         Wait-PASUIPump ([int](1000 * [double]$Scenario.midShotSeconds))
         Update-PASUIRun
@@ -669,6 +729,9 @@ function Invoke-PASUITestWalk {
     }
 
     Assert-PASUIShown 'RunStatus' 'The lab is installed' 'run finished'
+    Assert-PASUIShown 'RunLog' ' done( in \d|\b)' 'the activity shows one line per step with how it ended'
+    $hasPvwa = [bool](Get-PASUIPvwaUrl $S.Run $S.RunPlan)
+    Assert-PASUITest ([bool](Find-PASUIControl $ui.Shell 'act-open-pvwa') -eq $hasPvwa) 'a finished lab with a PVWA offers to open it'
     # A narrow window (a small screen) shows only the icons of the navigation; the count is then the tooltip.
     $navText = Get-PASUIShownText $ui.NavItems
     $installations = @($ui.NavItems.Children | Where-Object { [string]$_.Uid -eq 'nav-installations' }) | Select-Object -First 1
@@ -691,10 +754,10 @@ function Invoke-PASUITestWalk {
     Submit-PASUITestAccounts $password
     Assert-PASUIShown 'RunHealth' 'Healthy\.' 'lab check'
     Save-PASUISnapshot '8-lab-checked'
-    if ($advanced) {
-        Assert-PASUIShown 'RunAdvanced' 'Resume-PASRun' 'the advanced view shows the commands of this installation'
-        Save-PASUISnapshot '8-lab-checked-bottom' -Bottom
-    }
+    Invoke-PASUITestClick 'more-run'
+    Assert-PASUIShown 'RunAdvanced' 'Resume-PASRun' 'the commands of this installation are still one click away when it is finished'
+    Save-PASUISnapshot '8-lab-checked-bottom' -Bottom
+    Invoke-PASUITestClick 'more-run'
 
     $runId = [string]$S.RunId
     Invoke-PASUITestClick 'nav-home'

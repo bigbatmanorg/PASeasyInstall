@@ -28,10 +28,9 @@ nav = [
   ] },
   { "The window" = [
     "gui/index.md",
-    { "1. Media" = "gui/media.md" },
-    { "2. Lab" = "gui/lab.md" },
-    { "3. Servers" = "gui/servers.md" },
-    { "4. Install" = "gui/review.md" },
+    { "1. Lab" = "gui/lab.md" },
+    { "2. Media" = "gui/media.md" },
+    { "3. Servers and install" = "gui/servers.md" },
     { "The installation page" = "gui/run.md" },
   ] },
   { "Commands" = [

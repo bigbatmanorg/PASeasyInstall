@@ -1,4 +1,4 @@
-# The screens of the desktop window, built from the controls of Controls.ps1. Every function reads the state
+﻿# The screens of the desktop window, built from the controls of Controls.ps1. Every function reads the state
 # ($S, see Model.ps1) and fills a part of the window; none of them calls the installer.
 #
 #   $ui   the named parts of the shell (Window.xaml)
@@ -7,10 +7,9 @@
 
 function Get-PASUIFlowSteps {
     return @(
-        @{ Id = 'media'; Title = 'Media' }
         @{ Id = 'lab'; Title = 'Lab' }
-        @{ Id = 'servers'; Title = 'Servers' }
-        @{ Id = 'review'; Title = 'Install' }
+        @{ Id = 'media'; Title = 'Media' }
+        @{ Id = 'servers'; Title = 'Servers and install' }
     )
 }
 
@@ -151,11 +150,9 @@ function New-PASUIStack {
 }
 
 function Set-PASUIHead {
-    # The page header: the title, one line of lead (cut with "..." when the window is narrow; the whole text
-    # is its tooltip), parts beside the title (a status pill, a progress bar) and buttons on the right.
-    param([string]$Title, [string]$Lead = '', [object[]]$Extra = @(), [object[]]$Actions = @())
+    # The page header: the title, parts beside it (a status pill, a progress bar) and buttons on the right.
+    param([string]$Title, [object[]]$Extra = @(), [object[]]$Actions = @())
     $ui.PageTitle.Text = $Title
-    $ui.PageLead.Text = $Lead
     $parts = @($Extra | Where-Object { $_ })
     if ($parts.Count) {
         $row = New-Object Windows.Controls.StackPanel
@@ -288,9 +285,9 @@ function Get-PASUIStepStatus {
             if (-not $S.MediaScanned) {
                 return 'add the installers'
             }
-            $rows = @(Get-PASUIMediaRows $S)
+            $rows = @(Get-PASUIMediaRows $S | Where-Object { $_.Needed })
             $found = @($rows | Where-Object { $_.Found }).Count
-            return "$found of $($rows.Count) parts found"
+            return "$found of $($rows.Count) needed parts found"
         }
         'lab' {
             $vault = 'New Vault'
@@ -314,35 +311,29 @@ function Get-PASUIStepStatus {
             if ($S.Checking) {
                 return "$text, checking..."
             }
+            if (Test-PASUIReadyToInstall $S) {
+                return "$text, ready to install"
+            }
             return $text
-        }
-        'review' {
-            return 'about ' + (Get-PASUIEstimateMinutes $S) + ' min'
         }
     }
     return ''
 }
 
 function Show-PASUINav {
-    # The navigation: Installations, the installation that is open, the four steps of the lab being prepared,
-    # and at the bottom New lab, Open, Save and the Advanced switch.
+    # The navigation: Installations, the installation that is open, the steps of the lab being prepared,
+    # and at the bottom New lab, Open and Save.
     $compact = Test-PASUINavCompact
     if ($compact) {
         $ui.Nav.Width = 56
         $ui.BrandText.Visibility = 'Collapsed'
         $ui.NavToggle.Visibility = 'Collapsed'
         $ui.SimText.Visibility = 'Collapsed'
-        $ui.NavAdvancedIcon.Visibility = 'Collapsed'
-        $ui.OptAdvanced.Content = $null
-        $ui.NavAdvanced.Margin = '4,8,0,2'
     } else {
         $ui.Nav.Width = 232
         $ui.BrandText.Visibility = 'Visible'
         $ui.NavToggle.Visibility = 'Visible'
         $ui.SimText.Visibility = 'Visible'
-        $ui.NavAdvancedIcon.Visibility = 'Visible'
-        $ui.OptAdvanced.Content = 'Advanced'
-        $ui.NavAdvanced.Margin = '10,8,6,2'
     }
     # In the compact navigation the button to show the names again is the first row.
     $items = @()
@@ -378,7 +369,8 @@ function Show-PASUINav {
         $S.LabStarted = $true
         $S.StepReached = [Math]::Max([int]$S.StepReached, $position)
     }
-    if ($S.LabStarted) {
+    # While an installation is open, the steps of the lab being prepared are not listed: one thing at a time.
+    if ($S.LabStarted -and [string]$S.Screen -ne 'run') {
         $items += New-PASUINavHeading ('Lab: ' + [string]$S.LabName)
         for ($i = 0; $i -lt $steps.Count; $i++) {
             $state = 'ahead'
@@ -406,16 +398,10 @@ function Show-PASUINav {
         (New-PASUINavItem 'act-open' (New-PASUIIcon 0xE8E5 'TextSoft' 15) 'Open a lab file...' -Label 'Open a lab file...'),
         $save
     )
-    $ui.OptAdvanced.IsChecked = [bool]$S.Advanced
-    if (Test-PASUIAdvancedApplies $S) {
-        $ui.NavAdvanced.Visibility = 'Visible'
-    } else {
-        $ui.NavAdvanced.Visibility = 'Collapsed'
-    }
 }
 
 function Show-PASUIBar {
-    # Back and Next in the page header on the four steps, and the hint in the status bar.
+    # Back and Next in the page header on the steps of a lab, and the hint in the status bar.
     $ui.NextBusy.Visibility = 'Collapsed'
     $ui.NextBusy.Content = $null
     $ui.NextArrow.Visibility = 'Visible'
@@ -424,13 +410,22 @@ function Show-PASUIBar {
     $ui.BtnNext.IsEnabled = $true
     $ui.BarText.Text = 'Nothing is changed on any server before you press Install.'
     switch ([string]$S.Screen) {
-        'media' {
-            $ui.NextText.Text = 'Next: lab'
-        }
         'lab' {
+            $ui.NextText.Text = 'Next: media'
+        }
+        'media' {
             $ui.NextText.Text = 'Next: servers'
         }
         'servers' {
+            if (Test-PASUIReadyToInstall $S) {
+                # The check passed for the entries as they are: the same button installs.
+                $ui.NextText.Text = 'Install the lab'
+                $ui.NextArrow.Visibility = 'Collapsed'
+                $ui.BarText.Text = 'The servers are ready. Install starts the installation; it runs in its own process.'
+                # Locked while the installation is being started.
+                $ui.BtnNext.IsEnabled = -not $S.Starting
+                break
+            }
             if ($S.Checking) {
                 $ui.NextText.Text = 'Checking...'
                 $ui.BarText.Text = 'Checking the servers. Nothing is installed yet.'
@@ -439,12 +434,9 @@ function Show-PASUIBar {
                 $ui.NextBusy.Content = New-PASUISpinner 'TextSoft' 14
                 $ui.NextBusy.Visibility = 'Visible'
             } else {
-                $ui.NextText.Text = 'Next: check the servers'
-                $ui.BarText.Text = 'Next checks that every server answers and that the accounts work. Nothing is installed yet.'
+                $ui.NextText.Text = 'Check the servers'
+                $ui.BarText.Text = 'The check looks whether every server answers and the accounts work. Nothing is installed yet.'
             }
-        }
-        'review' {
-            $ui.BtnNext.Visibility = 'Collapsed'
         }
         default {
             $ui.BtnNext.Visibility = 'Collapsed'
@@ -468,6 +460,10 @@ function Update-PASUIHeadFit {
         $ui.Bar.Padding = '12,12,12,11'
         if ($name -like 'Next:*') {
             $ui.NextText.Text = 'Next'
+        } elseif ($name -eq 'Check the servers') {
+            $ui.NextText.Text = 'Check'
+        } elseif ($name -eq 'Install the lab') {
+            $ui.NextText.Text = 'Install'
         }
     } else {
         $ui.HeadActions.Visibility = 'Visible'
@@ -519,7 +515,7 @@ function New-PASUIIssueBox {
 
 function Add-PASUIHomePage {
     param($Page)
-    Set-PASUIHead 'Build a CyberArk PAM lab' 'Media, lab, servers, install. Nothing is changed on any server before you press Install.' -Actions @(
+    Set-PASUIHead 'Build a CyberArk PAM lab' -Actions @(
         (New-PASUIButton 'act-open' 'Open a saved lab file' 'Btn'),
         (New-PASUIButton 'act-new' 'Start a new lab' 'Primary')
     )
@@ -543,7 +539,7 @@ function Show-PASUIRunList {
         $icon.HorizontalAlignment = 'Center'
         $first = New-PASUIText 'No installation has been started from this computer yet.' -Bold -Margin '0,14,0,4'
         $first.HorizontalAlignment = 'Center'
-        $how = New-PASUIText 'Start a new lab: four steps (media, lab, servers, install). An installation runs in its own process and goes on when this window is closed.' 'Hint'
+        $how = New-PASUIText 'Start a new lab: choose what it has, add the installer media, name the servers. Nothing is changed on any server before you press Install. An installation runs in its own process and goes on when this window is closed.' 'Hint'
         $how.TextAlignment = 'Center'
         $how.MaxWidth = 460
         Add-PASUIChild $empty @($icon, $first, $how)
@@ -614,7 +610,7 @@ function Add-PASUITableHead {
     }
 }
 
-# ------------------------------------------------------------------ step 1: media
+# ------------------------------------------------------------------ step 2: media
 
 function New-PASUIFold {
     # A line that can be unfolded: a small button with the title; the content below it is hidden at first.
@@ -647,11 +643,36 @@ function New-PASUIFold {
     return $panel
 }
 
+function New-PASUIMore {
+    # The choices of a page that most labs never need, behind one line ("More options"). Whether it is open
+    # is kept in the state (Test-PASUIFoldOpen): it stays as the user left it when the page is drawn again, and
+    # it is open by itself when it holds a choice that is not the default ($HasContent). Its button reports
+    # "more-<Id>" as a click; its content is the part $R['More-<Id>'].
+    param([string]$Id, [string]$Title, [object[]]$Content = @(), [bool]$HasContent = $false)
+    $panel = New-Object Windows.Controls.StackPanel
+    $panel.Margin = '0,0,0,10'
+    $body = New-Object Windows.Controls.StackPanel
+    $body.Margin = '0,6,0,0'
+    $body.Visibility = 'Collapsed'
+    if (Test-PASUIFoldOpen $S $Id $HasContent) {
+        $body.Visibility = 'Visible'
+    }
+    Add-PASUIChild $body $Content
+    $R['More-' + $Id] = $body
+    $toggle = New-PASUIButton ('more-' + $Id) $Title 'Ghost' -Margin '0'
+    $toggle.Height = 28
+    $toggle.Padding = '6,0'
+    $toggle.HorizontalAlignment = 'Left'
+    $toggle.Foreground = Get-PASUIBrush 'AccentFg'
+    Add-PASUIChild $panel @($toggle, $body)
+    return $panel
+}
+
 function Add-PASUIMediaPage {
     # Media is added by path only: a folder or files chosen in a dialog, or a path typed or pasted.
     # Left: where to look and the Vault keys; right: what was found, one line per part.
     param($Page)
-    Set-PASUIHead 'Where is the installer media?' 'What you downloaded from CyberArk and your license file: add as many folders and single files as you need.'
+    Set-PASUIHead 'Where is the installer media?'
     Set-PASUIPageFill
     $line = New-Object Windows.Controls.DockPanel
     $add = New-PASUIButton 'act-media-add' 'Add' 'Primary' -Margin '0,3,0,3' -Label 'Add this path'
@@ -671,7 +692,7 @@ function Add-PASUIMediaPage {
         (New-PASUIText ($bullet + 'the installers of the Vault, PVWA, CPM, PSM, PSMP and the other components: the one big ZIP from CyberArk, or the separate ZIP files') 'Hint'),
         (New-PASUIText ($bullet + 'the Vault license (license.xml)') 'Hint'),
         (New-PASUIText ($bullet + 'the Visual C++ runtimes for the Vault (also taken from the PVWA, CPM or PSM package)') 'Hint'),
-        (New-PASUIText 'A folder is searched four levels deep. ZIP files are looked into; nothing is unpacked, moved or changed. If a part was found in the wrong version, use "Change..." on its row.' 'Hint' -Margin '0,6,0,0')
+        (New-PASUIText 'A folder is searched four levels deep. ZIP files are looked into; nothing is unpacked, moved or changed. When several files were found for one part, "Change..." on its row chooses another one.' 'Hint' -Margin '0,6,0,0')
     )
     $left = New-PASUIStack @(
         (New-PASUIPanel 'Add a folder or a file' @(
@@ -804,39 +825,38 @@ function Show-PASUIMediaResult {
         $icon.HorizontalAlignment = 'Center'
         $first = New-PASUIText 'Nothing added yet.' -Bold -Margin '0,12,0,4'
         $first.HorizontalAlignment = 'Center'
-        $how = New-PASUIText 'Add the folder with the ZIP files as downloaded from CyberArk and your license file, and enter the folder with your Vault keys. What was found is listed here.' 'Hint'
+        $needs = @(Get-PASUIMediaNeeds $S | ForEach-Object { [string]$script:PASUIMediaNames[$_] })
+        # The license file belongs to a new Vault; a Vault that exists already has its own.
+        $what = 'Add the folder with the ZIP files as downloaded from CyberArk.'
+        if ([string]$S.VaultMode -ne 'Existing') {
+            $what = 'Add the folder with the ZIP files as downloaded from CyberArk and your license file.'
+        }
+        $how = New-PASUIText ($what + ' This lab needs: ' + ($needs -join ', ') + '.') 'Hint'
         $how.TextAlignment = 'Center'
         $how.MaxWidth = 420
         Add-PASUIChild $empty @($icon, $first, $how)
-        Set-PASUIRegion 'MediaResult' @((New-PASUIPanel 'What was found' @($empty) -Flush))
+        Set-PASUIRegion 'MediaResult' @((New-PASUIPanel 'What this lab needs' @($empty) -Flush))
         return
     }
-    $rows = @(Get-PASUIMediaRows $S)
-    Show-PASUIMediaKeys
-    if (-not @($rows | Where-Object { $_.Found }).Count) {
+    $all = @(Get-PASUIMediaRows $S)
+    if (-not @($all | Where-Object { $_.Found }).Count) {
         Set-PASUIRegion 'MediaResult' @((New-PASUIBox 'bad' 'No CyberArk installer was recognised.' 'Add the folder with the ZIP files as downloaded from CyberArk, not an unpacked copy.'))
         return
     }
-    # One row per part: a check box includes the part in the lab, "Change..." uses another file for it.
-    $all = New-PASUICheck 'media-all' 'Include every part that was found' (Test-PASUIAllFoundIncluded $S)
-    $all.Margin = '0'
-    $grid = New-PASUIGrid @('Auto', 'Auto', 'Auto', '3*', '2*', 'Auto')
-    Add-PASUITableHead $grid @('Use', '', 'What', 'File', 'Found in', '')
+    # Only what the chosen lab needs is listed, and for a new Vault what it uses when it is there (the license,
+    # the Visual C++ runtimes). The Lab step decides what the lab has; nothing is chosen here.
+    $rows = @($all | Where-Object { $_.Needed -or ($S.VaultMode -ne 'Existing' -and [string]$_.Kind -in @('License', 'Prerequisite')) })
+    $grid = New-PASUIGrid @('Auto', 'Auto', '3*', '2*', 'Auto')
+    Add-PASUITableHead $grid @('', 'What', 'File', 'Found in', '')
     $number = 1
     foreach ($row in $rows) {
-        $use = $null
-        if ($row.Part) {
-            $use = New-PASUICheck ('media-use-' + [string]$row.Kind) ('Include ' + [string]$row.Label) ([bool]$row.Included)
-            # The text is the accessible name only: the label is in the next column.
-            $use.Content = $null
-            $use.IsEnabled = ([bool]$row.Found -or [bool]$row.Included)
-            $use.VerticalAlignment = 'Center'
-        }
         $pill = New-PASUIPill 'not found' 'idle'
         if ($row.Manual) {
             $pill = New-PASUIPill 'your choice' 'run'
         } elseif ($row.Found) {
             $pill = New-PASUIPill 'found' 'ok'
+        } elseif ($row.Needed) {
+            $pill = New-PASUIPill 'missing' 'bad'
         }
         $what = New-PASUIText ([string]$row.Label) -Bold
         $what.TextWrapping = 'NoWrap'
@@ -865,39 +885,49 @@ function Show-PASUIMediaResult {
         if ($tip) {
             $where.ToolTip = $tip
         }
-        # One button wide: "Use found" stands under "Change...", so the File and Found in columns keep their room.
+        # "Change..." only where there is something to decide or to solve: several files were found for the
+        # part, the file is damaged, it was not found, or it was chosen by hand ("Use found" takes that back).
         $actions = New-Object Windows.Controls.StackPanel
         $actions.Margin = '0,4,0,4'
-        if ([string]$row.Kind -ne 'Prerequisite') {
+        $offer = ([bool]$row.Choice -or [bool]$row.Damaged -or [bool]$row.Manual -or -not [bool]$row.Found -or $S.MediaEditing -eq [string]$row.Kind)
+        if ($offer -and [string]$row.Kind -ne 'Prerequisite') {
             Add-PASUIChild $actions @((New-PASUIButton ('act-media-change-' + [string]$row.Kind) 'Change...' 'Small' -Margin '0' -Label ('Change the file for ' + [string]$row.Label)))
             if ($row.Manual) {
                 Add-PASUIChild $actions @((New-PASUIButton ('act-media-auto-' + [string]$row.Kind) 'Use found' 'Small' -Margin '0,4,0,0' -Label ('Use the file that was found for ' + [string]$row.Label)))
             }
         }
-        Add-PASUITableRow $grid $number @($use, $pill, $what, $detail, $where, $actions) -Height 38
+        Add-PASUITableRow $grid $number @($pill, $what, $detail, $where, $actions) -Height 38
         $number++
         if ($S.MediaEditing -eq [string]$row.Kind) {
             $change = New-PASUIMediaChangeRow ([string]$row.Kind)
-            Add-PASUICell $grid $change $number 2 4
+            Add-PASUICell $grid $change $number 1 4
             $number++
         }
     }
-    $found = @($rows | Where-Object { $_.Found }).Count
-    $summary = New-PASUIPill "$found of $($rows.Count) found" 'ok'
-    $summary.Margin = '14,0,0,0'
-    $content = @((New-PASUIPanel 'What was found' @($grid) -Right @($all, $summary) -Flush))
+    $needed = @($rows | Where-Object { $_.Needed })
+    $found = @($needed | Where-Object { $_.Found }).Count
+    $tone = 'ok'
+    if ($found -lt $needed.Count) {
+        $tone = 'bad'
+    }
+    $summary = New-PASUIPill "$found of $($needed.Count) needed parts found" $tone
+    $content = @((New-PASUIPanel 'What this lab needs' @($grid) -Right @($summary) -Flush))
     $missing = @(Get-PASUIMissingMedia $S)
     if ($missing.Count) {
-        $content += New-PASUIBox 'warn' 'Not found yet for the lab that is chosen:' 'Add the folder or file that holds them, or leave these parts out of the lab on the next step.' $missing
+        $content += New-PASUIBox 'bad' 'Not found for this lab:' 'Add the folder or file that holds them, or go back and leave these parts out of the lab.' $missing
     } else {
-        $content += New-PASUIBox 'ok' 'Everything the chosen lab needs was found.' 'You can still add more. Parts that are not found can be left out of the lab on the next step.'
+        $content += New-PASUIBox 'ok' 'Everything this lab needs was found.'
+    }
+    $extra = @($all | Where-Object { $_.Found -and $rows -notcontains $_ } | ForEach-Object { [string]$_.Label })
+    if ($extra.Count) {
+        $content += New-PASUIText ('Also found, not part of this lab: ' + ($extra -join ', ') + '.') 'Hint' -Margin '2,0,0,0'
     }
     Set-PASUIRegion 'MediaResult' $content
     # The line under "Media" in the navigation counts what was found.
     Show-PASUINav
 }
 
-# ------------------------------------------------------------------ step 2: lab
+# ------------------------------------------------------------------ step 1: lab
 
 # The name and the short description of each component on its tile.
 $script:PASUITileNames = @{
@@ -910,52 +940,60 @@ $script:PASUITileNames = @{
 }
 
 function Add-PASUILabPage {
-    # Left: the Vault, the components, the name of the lab; right: the servers this lab needs.
+    # Left: the name of the lab, the Vault, one row per component, and behind "More options" the domain and
+    # the vendor hardening; right: the servers this lab needs.
     param($Page)
-    Set-PASUIHead 'Choose the lab components' 'A Primary Vault, optionally with Disaster Recovery, and the number of each component. There are no predefined deployment workflows.'
-    $left = New-PASUIStack @((New-PASUIVaultPanel), (New-PASUIComponentPanel))
+    Set-PASUIHead 'What should the lab have?'
+    $nameBox = New-PASUITextBox 'f-labname' ([string]$S.LabName) 'Name of the lab' 260
+    $nameBox.ToolTip = 'Installations are listed under this name. Letters, digits, dot, dash, underscore.'
+    $nameLabel = New-PASUIText 'Name of the lab' 'Label' -Margin '0,0,14,0'
+    $nameLabel.VerticalAlignment = 'Center'
+    $name = New-PASUIPanel -Content @((New-PASUIRow @($nameLabel, $nameBox) -Margin '0'))
 
-    $name = New-PASUIPanel -Content @((New-PASUIField 'Name of the lab' (New-PASUITextBox 'f-labname' ([string]$S.LabName) 'Name of the lab' 260) `
-                'Installations are listed under this name. Letters, digits, dot, dash, underscore.' -Margin '0'))
-    $bottom = @($name)
-    if ($S.Advanced) {
-        $domains = New-Object Windows.Controls.Primitives.UniformGrid
-        $domains.Columns = 3
-        $options = @(
-            @{ Id = 'None'; Title = 'No domain'; What = 'The servers stay as they are.' }
-            @{ Id = 'New'; Title = 'New domain'; What = 'One more server becomes the domain controller. PVWA, CPM and PSM servers join it and get the CyberArk hardening GPOs.' }
-            @{ Id = 'Existing'; Title = 'A domain I already have'; What = 'PVWA, CPM and PSM servers join it. Its GPOs are not touched.' }
-        )
-        foreach ($option in $options) {
-            $choice = New-PASUIChoice ('domain-' + $option.Id) $option.Title $option.What ($S.Domain -eq $option.Id)
-            $choice.Width = [double]::NaN
-            Add-PASUIChild $domains @($choice)
-        }
-        $domainContent = @($domains)
-        if ($S.Domain -ne 'None') {
-            $domainContent += New-PASUIField 'DNS name of the domain' (New-PASUITextBox 'f-domainname' ([string]$S.DomainName) 'DNS name of the domain' 260) `
-                'For example pam.lab. The servers restart once when they join. Vault servers are never joined.' -Margin '0,4,0,0'
-        }
-        $bottom += New-PASUIPanel 'Active Directory' $domainContent
+    $domains = New-Object Windows.Controls.Primitives.UniformGrid
+    $domains.Columns = 3
+    $options = @(
+        @{ Id = 'None'; Title = 'No domain'; What = 'The servers stay as they are.' }
+        @{ Id = 'New'; Title = 'New domain'; What = 'One more server becomes the domain controller. PVWA, CPM and PSM servers join it and get the CyberArk hardening GPOs.' }
+        @{ Id = 'Existing'; Title = 'A domain I already have'; What = 'PVWA, CPM and PSM servers join it. Its GPOs are not touched.' }
+    )
+    foreach ($option in $options) {
+        $choice = New-PASUIChoice ('domain-' + $option.Id) $option.Title $option.What ($S.Domain -eq $option.Id)
+        $choice.Width = [double]::NaN
+        Add-PASUIChild $domains @($choice)
     }
-    $left.Children.Add((New-PASUIStack $bottom)) | Out-Null
-    $left.Children.Add((New-PASUIRegion 'LabIssues' @((New-PASUIIssueBox (Get-PASUIInputIssues $S 'lab'))))) | Out-Null
+    $domainContent = @($domains)
+    if ($S.Domain -ne 'None') {
+        $domainContent += New-PASUIField 'DNS name of the domain' (New-PASUITextBox 'f-domainname' ([string]$S.DomainName) 'DNS name of the domain' 260) `
+            'For example pam.lab. The servers restart once when they join. Vault servers are never joined.' -Margin '0,4,0,0'
+    }
+    $hardening = New-PASUICheck 'f-hardening' 'Apply the vendor hardening' ([bool]$S.Hardening)
+    $why = New-PASUIText 'Off by default: everything is installed and registered, and the servers keep their Windows and Linux settings. On: every server is also hardened the way CyberArk prescribes (the Vault firewall and services, PVWA, CPM, PSM, PSMP, and the hardening GPOs of a new domain), after the installation works.' 'Hint' -Margin '27,2,0,0'
+    $more = New-PASUIMore 'lab' 'More options: Active Directory, hardening' @(
+        (New-PASUIPanel 'Active Directory' $domainContent),
+        (New-PASUIPanel 'Hardening' @($hardening, $why))
+    ) -HasContent ($S.Domain -ne 'None' -or [bool]$S.Hardening)
+
+    $left = New-PASUIStack @(
+        $name,
+        (New-PASUIVaultPanel),
+        (New-PASUIComponentPanel),
+        $more,
+        (New-PASUIRegion 'LabIssues' @((New-PASUIIssueBox (Get-PASUIInputIssues $S 'lab'))))
+    )
     Add-PASUIChild $Page @((New-PASUIColumns @($left, (New-PASUILabServersPanel)) @('*', '300')))
 }
 
 function New-PASUIVaultPanel {
-    # New Vault, Vault with DR, or (advanced) a Vault that exists already.
+    # A new Vault, a new Vault with DR, or a Vault that exists already.
     $modes = New-Object Windows.Controls.Primitives.UniformGrid
     $modes.Rows = 1
     $options = @(
         @{ Id = 'Primary'; Title = 'New Vault'; What = 'One Vault server.' }
         @{ Id = 'PrimaryDR'; Title = 'New Vault with DR'; What = 'A Vault and a DR Vault that replicates it.' }
-        @{ Id = 'Existing'; Title = 'Use existing Vault (advanced)'; What = 'Only add components to it.' }
+        @{ Id = 'Existing'; Title = 'Vault I already have'; What = 'Only add components to it.' }
     )
     foreach ($option in $options) {
-        if ($option.Id -eq 'Existing' -and -not $S.Advanced -and $S.VaultMode -ne 'Existing') {
-            continue
-        }
         $choice = New-PASUIChoice ('vault-' + $option.Id) $option.Title $option.What ($S.VaultMode -eq $option.Id)
         $choice.Width = [double]::NaN
         Add-PASUIChild $modes @($choice)
@@ -964,30 +1002,38 @@ function New-PASUIVaultPanel {
 }
 
 function New-PASUIComponentPanel {
-    # One tile per component with its number, and where two share a server, the choice to give one its own.
+    # One row per component: its name, what it is for, the system it runs on and how many of it. Below the
+    # rows, where two components share a server, the choice to give one its own.
     $max = Get-PASUIMaxCount $S
-    $tiles = New-Object Windows.Controls.Primitives.UniformGrid
-    $tiles.Columns = 3
-    if (-not (Test-PASUIWide)) {
-        $tiles.Columns = 2
-    }
+    $grid = New-PASUIGrid @('Auto', '*', 'Auto', 'Auto')
+    $number = 0
     foreach ($type in $script:PASUIComponentTypes) {
         $count = [int]$S.Counts[$type]
-        $tile = New-Object Windows.Controls.Border
-        $tile.Background = Get-PASUIBrush 'CardAlt'
-        $tile.BorderBrush = Get-PASUIBrush 'Line'
-        $tile.BorderThickness = '1'
-        $tile.CornerRadius = '7'
-        $tile.Padding = '12,9'
-        $tile.Margin = '0,0,8,8'
-        if (-not $count) {
-            $tile.Opacity = 0.7
+        $names = $script:PASUITileNames[$type]
+        $title = New-PASUIText ([string]$names[0]) -Bold
+        $title.TextWrapping = 'NoWrap'
+        $title.MinWidth = 110
+        [Windows.Automation.AutomationProperties]::SetName($title, [string]$script:PASUITypeNames[$type])
+        $purpose = [string]$names[1]
+        if ($type -eq 'PTA') {
+            $purpose += ' (one per lab)'
         }
-        $line = New-Object Windows.Controls.DockPanel
+        $what = New-PASUIText $purpose 'Hint'
+        $what.TextWrapping = 'NoWrap'
+        $what.TextTrimming = 'CharacterEllipsis'
+        if ($count -and $S.MediaScanned -and -not $S.MediaSelection.ContainsKey($type)) {
+            $what = New-PASUIText ($purpose + ': no installer in the media that was added') -Brush 'WarnFg'
+            $what.TextTrimming = 'CharacterEllipsis'
+            $what.TextWrapping = 'NoWrap'
+        }
+        $os = 'Windows'
+        if ($type -in @('PSMP', 'HTML5GW', 'PTA')) {
+            $os = 'Linux'
+        }
+        $osTag = New-PASUIPill $os 'idle'
+        $osTag.Padding = '6,0,6,1'
         $counter = New-Object Windows.Controls.StackPanel
         $counter.Orientation = 'Horizontal'
-        $counter.VerticalAlignment = 'Top'
-        [Windows.Controls.DockPanel]::SetDock($counter, 'Right')
         $value = New-PASUIText ([string]$count) -Bold
         $value.Width = 26
         $value.TextAlignment = 'Center'
@@ -997,41 +1043,32 @@ function New-PASUIComponentPanel {
         foreach ($button in @($fewer, $more)) {
             $button.Padding = '9,0'
         }
+        $fewer.IsEnabled = ($count -gt 0)
+        $more.IsEnabled = ($count -lt (Get-PASUIMaxCount $S $type))
         Add-PASUIChild $counter @($fewer, $value, $more)
-        $what = New-Object Windows.Controls.StackPanel
-        $names = $script:PASUITileNames[$type]
-        $title = New-PASUIText ([string]$names[0]) -Bold
-        $title.TextWrapping = 'NoWrap'
-        $title.TextTrimming = 'CharacterEllipsis'
-        $os = 'Windows'
-        if ($type -in @('PSMP', 'HTML5GW', 'PTA')) {
-            $os = 'Linux'
+        if (-not $count) {
+            # Not in the lab: the row steps back.
+            $title.Opacity = 0.6
+            $what.Opacity = 0.6
+            $osTag.Opacity = 0.6
         }
-        Add-PASUIChild $what @($title, (New-PASUIText ([string]$names[1] + ', ' + $os) 'Hint'))
-        if (-not $S.MediaSelection.ContainsKey($type) -and $S.MediaScanned) {
-            Add-PASUIChild $what @((New-PASUIText 'no installer in the media folder' -Brush 'WarnFg' -Margin '0,2,0,0'))
-        }
-        if ($type -eq 'PTA') {
-            Add-PASUIChild $what @((New-PASUIText 'one per lab' 'Hint'))
-        }
-        [Windows.Automation.AutomationProperties]::SetName($tile, [string]$script:PASUITypeNames[$type])
-        Add-PASUIChild $line @($counter, $what)
-        $tile.Child = $line
-        Add-PASUIChild $tiles @($tile)
+        Add-PASUITableRow $grid $number @($title, $what, $osTag, $counter) -Height 34
+        $number++
     }
-    $content = @($tiles)
+    $content = @($grid)
     $shared = New-Object Windows.Controls.WrapPanel
+    $shared.Margin = '14,6,14,8'
     if ([int]$S.Counts.PVWA -gt 0 -and [int]$S.Counts.CPM -gt 0) {
         # In every lab that has both: CPM next to PVWA, or on a server of its own.
         $check = New-PASUICheck 'f-colocate' 'Install CPM on the PVWA server (one server less)' ([bool]$S.Colocate)
-        $check.Margin = '0,4,28,0'
+        $check.Margin = '0,2,28,2'
         $check.ToolTip = 'Switch it off to give CPM a server of its own. The Servers step then has one more line.'
         Add-PASUIChild $shared @($check)
     }
     if ([int]$S.Counts.PSMP -gt 0 -and [int]$S.Counts['HTML5GW'] -gt 0) {
         # In every lab that has both: the gateway next to PSM for SSH, or on a server of its own.
         $check = New-PASUICheck 'f-colocate-gw' 'Install the HTML5 Gateway on the PSM for SSH server (one server less)' ([bool]$S.ColocateGw)
-        $check.Margin = '0,4,28,0'
+        $check.Margin = '0,2,28,2'
         $check.ToolTip = 'Switch it off to give the gateway a Linux server of its own. The Servers step then has one more line.'
         Add-PASUIChild $shared @($check)
     }
@@ -1043,7 +1080,7 @@ function New-PASUIComponentPanel {
     $limit.TextTrimming = 'CharacterEllipsis'
     $limit.ToolTip = $limit.Text
     $limit.MaxWidth = 520
-    return New-PASUIPanel 'Components' $content -Right @($limit)
+    return New-PASUIPanel 'Components' $content -Right @($limit) -Flush
 }
 
 function New-PASUILabServersPanel {
@@ -1088,15 +1125,82 @@ function New-PASUILabServersPanel {
     return New-PASUIPanel 'This lab needs' (@($rows) + @($facts)) -Right @($count)
 }
 
-# ------------------------------------------------------------------ step 3: servers
+# ------------------------------------------------------------------ step 3: servers and install
+
+function New-PASUIHinted {
+    # A text or password box with a grey note over it that shows while the box is empty ("as above"). The note
+    # is the part $R['EmptyHint-<Id>']; it is hidden as soon as something is typed (Set-PASUIField for a text
+    # box, Set-PASUIPasswordMark for a password box).
+    param($Box, [string]$Id, [string]$Text, [bool]$Empty)
+    $holder = New-Object Windows.Controls.Grid
+    $note = New-PASUIText $Text -Brush 'Muted'
+    $note.FontStyle = 'Italic'
+    $note.IsHitTestVisible = $false
+    $note.VerticalAlignment = 'Center'
+    $note.TextWrapping = 'NoWrap'
+    $note.Margin = '10,0,0,0'
+    if (-not $Empty) {
+        $note.Visibility = 'Collapsed'
+    }
+    Add-PASUIChild $holder @($Box, $note)
+    $R['EmptyHint-' + $Id] = $note
+    return $holder
+}
+
+function New-PASUISharedAccounts {
+    # One account and one password for all servers of a kind, when the lab has two or more of them
+    # (Get-PASUISharedKinds). A server whose own account or password is left empty uses these.
+    $kinds = @(Get-PASUISharedKinds $S)
+    if (-not $kinds.Count) {
+        return $null
+    }
+    $panel = New-Object Windows.Controls.StackPanel
+    $panel.Margin = '14,10,14,8'
+    foreach ($kind in $kinds) {
+        $low = $kind.ToLowerInvariant()
+        $account = ([string]$S.Shared[$kind].User).Trim()
+        if (-not $account) {
+            $account = 'Administrator'
+            if ($kind -eq 'Linux') {
+                $account = 'root'
+            }
+        }
+        $title = New-PASUIText "All $kind servers" -Bold
+        $title.Width = 150
+        $title.VerticalAlignment = 'Center'
+        $user = New-PASUITextBox "all-$low-user" $account "Account for all $kind servers" 180
+        $password = Get-PASUIPasswordBox "all-$low-pass" "Password for all $kind servers"
+        $password.Width = 180
+        $password.HorizontalAlignment = 'Left'
+        $userLabel = New-PASUIText 'Account' 'Hint' -Margin '0,0,8,0'
+        $userLabel.VerticalAlignment = 'Center'
+        $passwordLabel = New-PASUIText 'Password' 'Hint' -Margin '18,0,8,0'
+        $passwordLabel.VerticalAlignment = 'Center'
+        Add-PASUIChild $panel @((New-PASUIRow @($title, $userLabel, $user, $passwordLabel, $password) -Margin '0,0,0,6'))
+    }
+    Add-PASUIChild $panel @((New-PASUIText 'Used for every server of that kind. A server that has another account or password gets it on its own line below.' 'Hint'))
+    $R['SharedAccounts'] = $panel
+    $line = New-Object Windows.Controls.Border
+    $line.BorderBrush = Get-PASUIBrush 'Line'
+    $line.BorderThickness = '0,0,0,1'
+    $line.Child = $panel
+    return $line
+}
 
 function Add-PASUIServersPage {
-    # One table of servers with the result of the server check in its last column; below it the Vault
-    # passwords and, in the advanced view, the settings most labs never need.
+    # The last step. On top what is missing and the result of the server check: when the check passed, what
+    # will be installed, and Next becomes Install. Below it one account for all servers of a kind, the table
+    # of servers with the result of the check in its last column, the Vault passwords, and behind "More
+    # options" the settings most labs never need.
     param($Page)
-    Set-PASUIHead 'Which servers?' 'Freshly installed machines this computer can reach: Windows with WinRM over HTTPS, Linux with SSH. For each one, the account that may administer it.' -Actions @(
+    $title = 'Which servers?'
+    if (Test-PASUIReadyToInstall $S) {
+        $title = 'Ready to install'
+    }
+    Set-PASUIHead $title -Actions @(
         (New-PASUIButton 'act-save' 'Save the lab file...' 'Btn' -Label 'Save the lab file...')
     )
+    $sharedPanel = New-PASUISharedAccounts
     # A wide window: one row per server. A narrow one: one block per server, its fields two by two.
     $wide = Test-PASUIWide
     if ($wide) {
@@ -1124,10 +1228,17 @@ function Add-PASUIServersPage {
             $nameBox.FontStyle = 'Italic'
         }
         $address = New-PASUITextBox "srv-$key-addr" (Get-PASUISlotValue $S $slot 'Address') "Address of the $role server" -Placeholder 'IP address or DNS name'
-        $user = New-PASUITextBox "srv-$key-user" (Get-PASUISlotValue $S $slot 'User') "Account on the $role server"
+        # With one account for all servers of this kind, the line of a server holds only what differs.
+        $shared = [bool](Get-PASUISharedAccount $S $slot)
+        $account = Get-PASUISlotValue $S $slot 'User' -Own:$shared
+        $user = New-PASUITextBox "srv-$key-user" $account "Account on the $role server"
         $password = Get-PASUIPasswordBox "srv-$key-pass" "Password on the $role server"
         foreach ($box in @($nameBox, $address, $user, $password)) {
             $box.MinWidth = 90
+        }
+        if ($shared) {
+            $user = New-PASUIHinted $user "srv-$key-user" 'as above' (-not $account)
+            $password = New-PASUIHinted $password "srv-$key-pass" 'as above' (-not $password.SecurePassword.Length)
         }
         $check = New-Object Windows.Controls.ContentControl
         $check.Focusable = $false
@@ -1159,7 +1270,7 @@ function Add-PASUIServersPage {
         }
         $row++
     }
-    $notes = @((New-PASUIText 'Computer name: the name the server already has. PVWA is reached under this name. Account: a local administrator on Windows, root on Linux.' 'Hint'))
+    $notes = @((New-PASUIText 'Freshly installed machines this computer can reach: Windows with WinRM over HTTPS, Linux with SSH. Computer name: the name the server already has; PVWA is reached under this name. Account: a local administrator on Windows, root on Linux.' 'Hint'))
     if ($S.Domain -eq 'New') {
         $notes += New-PASUIText 'Domain controller: its administrator becomes the administrator of the new domain, with the same password. That password is also set as the restore mode password of the domain.' 'Hint' -Margin '0,4,0,0'
     }
@@ -1174,7 +1285,7 @@ function Add-PASUIServersPage {
     $lockIcon = New-PASUIIcon 0xE72E 'Muted' 12
     $lockIcon.Margin = '0,2,7,0'
     Add-PASUIChild $lock @($lockIcon, (New-PASUIText 'Passwords are kept in memory only, never in a file.' 'Hint'))
-    $servers = New-PASUIPanel 'Servers' @($grid, $notePanel) -Right @($lock) -Flush
+    $servers = New-PASUIPanel 'Servers' @($sharedPanel, $grid, $notePanel) -Right @($lock) -Flush
 
     $vaultContent = @()
     if ($S.VaultMode -eq 'Existing') {
@@ -1186,38 +1297,34 @@ function Add-PASUIServersPage {
         Add-PASUIChild $fields @((New-PASUIField ([string]$field.Label) (Get-PASUIPasswordBox ('sec-' + [string]$field.Key) ([string]$field.Label)) ([string]$field.Hint)))
     }
     $vaultContent += $fields
-    $R['VaultFields'] = $fields
     if ([int]$S.Counts.PSMP -gt 0 -or [int]$S.Counts['HTML5GW'] -gt 0 -or [int]$S.Counts['PTA'] -gt 0) {
         $vaultContent += New-PASUICheck 'f-eula' 'I have read and accept the CyberArk end user license agreement of the Linux installers (PSMP, HTML5 Gateway, PTA)' ([bool]$S.AcceptEula)
     }
     $vault = New-PASUIPanel 'Vault' $vaultContent
+    # Locked with the rest of the form while the servers are checked (Show-PASUIPreflight): the check and
+    # the installation after it use the lab as it was planned when the check began.
+    $R['VaultFields'] = $vault
 
-    $columns = @($vault)
-    $widths = @('*')
-    if ($S.Advanced) {
-        $settings = New-Object Windows.Controls.Primitives.UniformGrid
-        $settings.Columns = 2
-        Add-PASUIChild $settings @(
-            (New-PASUIField 'User name' (New-PASUITextBox 'f-installer-name' ([string]$S.InstallerName) 'User name') 'Registered user the installers record. Empty: the CyberArk default.'),
-            (New-PASUIField 'Company' (New-PASUITextBox 'f-installer-company' ([string]$S.InstallerCompany) 'Company') 'Registered company. Empty: the CyberArk default.')
-        )
-        if ([int]$S.Counts['PTA'] -gt 0) {
-            Add-PASUIChild $settings @((New-PASUIField 'Time zone of the Vault server' (New-PASUITextBox 'f-vault-timezone' ([string]$S.VaultTimezone) 'Time zone of the Vault server' -Placeholder 'UTC') `
-                        'A tz database name such as Europe/Berlin, for PTA. Empty: UTC.'))
-        }
-        $hardening = New-PASUICheck 'f-hardening' 'Apply the vendor hardening' ([bool]$S.Hardening)
-        $why = New-PASUIText 'Off by default: everything is installed and registered, and the servers keep their Windows and Linux settings. On: every server is also hardened the way CyberArk prescribes (the Vault firewall and services, PVWA, CPM, PSM, PSMP, and the hardening GPOs of a new domain), after the installation works.' 'Hint' -Margin '27,2,0,0'
-        # Locked with the rest of the form while the servers are checked (Show-PASUIPreflight): the check and
-        # the installation after it use the lab as it was planned when the check began.
-        $R['AdvancedFields'] = New-PASUIPanel 'Advanced' @($settings, $hardening, $why)
-        $columns += $R['AdvancedFields']
-        $widths = @('*', '*')
+    $settings = New-Object Windows.Controls.Primitives.UniformGrid
+    $settings.Columns = 2
+    Add-PASUIChild $settings @(
+        (New-PASUIField 'User name' (New-PASUITextBox 'f-installer-name' ([string]$S.InstallerName) 'User name') 'Registered user the installers record. Empty: the CyberArk default.'),
+        (New-PASUIField 'Company' (New-PASUITextBox 'f-installer-company' ([string]$S.InstallerCompany) 'Company') 'Registered company. Empty: the CyberArk default.')
+    )
+    $moreTitle = 'More options: who installs'
+    if ([int]$S.Counts['PTA'] -gt 0) {
+        $moreTitle = 'More options: who installs, time zone for PTA'
+        Add-PASUIChild $settings @((New-PASUIField 'Time zone of the Vault server' (New-PASUITextBox 'f-vault-timezone' ([string]$S.VaultTimezone) 'Time zone of the Vault server' -Placeholder 'UTC') `
+                    'A tz database name such as Europe/Berlin, for PTA. Empty: UTC.'))
     }
+    $filled = [bool](([string]$S.InstallerName + [string]$S.InstallerCompany + [string]$S.VaultTimezone).Trim())
+    $more = New-PASUIMore 'servers' $moreTitle @((New-PASUIPanel 'Who installs' @($settings))) -HasContent $filled
     Add-PASUIChild $Page @(
-        $servers,
-        (New-PASUIColumns $columns $widths),
         (New-PASUIRegion 'ServersIssues'),
-        (New-PASUIRegion 'PreflightResult')
+        (New-PASUIRegion 'PreflightResult'),
+        $servers,
+        $vault,
+        $more
     )
     Show-PASUIPreflight
 }
@@ -1246,14 +1353,18 @@ function Show-PASUICheckColumn {
 }
 
 function Show-PASUIPreflight {
-    # The server check on the Servers step: which part is running, or its result. Problems in full; what
-    # passed as a count, and every check line by line in the advanced view.
-    if ($R.ContainsKey('ServersGrid')) {
-        $R['ServersGrid'].IsEnabled = -not $S.Checking
-        $R['VaultFields'].IsEnabled = -not $S.Checking
+    # The server check on the Servers step: which part is running, or its result. Problems in full. When it
+    # passed: what will be installed (New-PASUIInstallSummary), and every check line by line behind a button.
+    foreach ($part in 'ServersGrid', 'VaultFields', 'SharedAccounts', 'More-servers') {
+        if ($R.ContainsKey($part)) {
+            $R[$part].IsEnabled = -not $S.Checking
+        }
     }
-    if ($R.ContainsKey('AdvancedFields')) {
-        $R['AdvancedFields'].IsEnabled = -not $S.Checking
+    if ($R.ContainsKey('ServersGrid')) {
+        $ui.PageTitle.Text = 'Which servers?'
+        if (Test-PASUIReadyToInstall $S) {
+            $ui.PageTitle.Text = 'Ready to install'
+        }
     }
     Show-PASUICheckColumn
     if ($S.Checking) {
@@ -1287,49 +1398,31 @@ function Show-PASUIPreflight {
     $content = @()
     if ($failed.Count) {
         $items = @($failed | ForEach-Object { (([string]$_.Address + ' ' + [string]$_.Server).Trim()) + ': ' + [string]$_.Detail })
-        $content += New-PASUIBox 'bad' 'The servers are not ready.' 'Correct this, then press Next again.' $items
-    } else {
-        $content += New-PASUIBox 'ok' 'All servers answered and look ready.' "$($passed.Count) checks passed."
+        $content += New-PASUIBox 'bad' 'The servers are not ready.' 'Correct this, then check the servers again.' $items
+    } elseif (Test-PASUIReadyToInstall $S) {
+        $content += New-PASUIInstallSummary $passed.Count
     }
-    if ($S.Advanced) {
-        $list = New-PASUIList 'CheckRow' @($rows | ForEach-Object {
-                $result = 'skipped'
-                if ($_.Passed -is [bool] -and $_.Passed) {
-                    $result = 'ok'
-                } elseif ($_.Passed -is [bool]) {
-                    $result = 'problem'
-                }
-                [pscustomobject]@{ Result = $result; Server = [string]$_.Server; Address = [string]$_.Address; Check = [string]$_.Check; Detail = [string]$_.Detail }
-            })
-        $card = New-PASUICard -Flat -Content @($list)
-        [Windows.Controls.Grid]::SetIsSharedSizeScope($card.Child, $true)
-        $content += $card
-    }
+    $list = New-PASUIList 'CheckRow' @($rows | ForEach-Object {
+            $result = 'skipped'
+            if ($_.Passed -is [bool] -and $_.Passed) {
+                $result = 'ok'
+            } elseif ($_.Passed -is [bool]) {
+                $result = 'problem'
+            }
+            [pscustomobject]@{ Result = $result; Server = [string]$_.Server; Address = [string]$_.Address; Check = [string]$_.Check; Detail = [string]$_.Detail }
+        })
+    $card = New-PASUICard -Flat -Content @($list)
+    [Windows.Controls.Grid]::SetIsSharedSizeScope($card.Child, $true)
+    $content += New-PASUIMore 'checks' ('Every check (' + [string]$rows.Count + ')') @($card)
     Set-PASUIRegion 'PreflightResult' $content
 }
 
-# ------------------------------------------------------------------ step 4: review and install
-
-function Add-PASUIReviewPage {
-    # Left: the plan, one line per component; right: what the lab is, how long it takes, and Install.
-    param($Page)
-    $save = New-PASUIButton 'act-save' 'Save the lab file...' 'Btn' -Label 'Save the lab file...'
-    $check = $S.Check
-    if (-not $check) {
-        Set-PASUIHead 'Review and install' 'Nothing has been changed on any server yet.' -Actions @($save)
-        Add-PASUIChild $Page @((New-PASUIBox 'bad' 'The plan could not be prepared.' 'Go back and check the entries.'))
-        return
-    }
-    $issues = @($check.Issues)
-    if ($issues.Count) {
-        Set-PASUIHead 'Review and install' 'The plan has problems. Nothing can be installed until they are solved.' -Actions @($save)
-        Add-PASUIChild $Page @((New-PASUIIssueBox $issues 'To solve'))
-        return
-    }
+function New-PASUIInstallSummary {
+    # What the Servers step shows when the server check passed: the plan, one line per component, and beside
+    # it what the lab is and how long it takes. Install is the button of the page header (Show-PASUIBar).
+    # Returns the parts; Show-PASUIPreflight puts them on the page.
+    param([int]$Passed = 0)
     $minutes = Get-PASUIEstimateMinutes $S
-    Set-PASUIHead 'Review and install' "Below is what will be installed. It takes about $minutes minutes and needs no attention while it runs." -Actions @($save)
-    Set-PASUIPageFill
-
     $grid = New-PASUIGrid @('Auto', 'Auto', 'Auto', 'Auto', '*')
     Add-PASUITableHead $grid @('#', 'What', 'On server', '', 'Installer')
     $number = 0
@@ -1349,9 +1442,9 @@ function Add-PASUIReviewPage {
             (New-PASUIText ([string]$item.Address)),
             (New-PASUIText ([string]$item.Name) 'Hint'),
             $installer
-        ) -Height 36
+        ) -Height 32
     }
-    $plan = New-PASUIPanel 'Plan' @($grid) -Right @((New-PASUIText "$number steps, in this order" 'Hint')) -Scroll -Flush
+    $plan = New-PASUIPanel 'What will be installed' @($grid) -Right @((New-PASUIText "$number steps, in this order" 'Hint')) -Flush
 
     $vault = 'New Vault'
     if ($S.VaultMode -eq 'PrimaryDR') {
@@ -1359,9 +1452,9 @@ function Add-PASUIReviewPage {
     } elseif ($S.VaultMode -eq 'Existing') {
         $vault = 'Existing Vault'
     }
-    $hardened = 'on'
+    $hardened = 'on: the vendor hardening is applied'
     if (-not (Test-PASUIPlanHardened $S)) {
-        $hardened = 'off'
+        $hardened = 'off: the servers keep their settings'
     }
     $domain = 'none'
     if ($S.Domain -eq 'New') {
@@ -1382,28 +1475,18 @@ function Add-PASUIReviewPage {
         Add-PASUICell $facts (New-PASUIText $fact[1] -Margin '0,3,0,3') $row 1
         $row++
     }
-    # The Install button is in view without scrolling, however long the plan is.
-    $install = New-PASUIButton 'act-install' 'Install the lab' 'PrimaryBig' -Margin '0,14,0,0'
-    $install.HorizontalAlignment = 'Stretch'
-    $R['InstallButton'] = $install
-    $side = @()
-    if (-not $S.Hardening) {
-        $side += New-PASUIRegion 'ReviewHardening' @((New-PASUIBox 'info' 'The servers will NOT be hardened.' 'The components are installed and registered; the Vault, PVWA, CPM, PSM and PSMP servers keep their Windows and Linux settings. To apply the vendor hardening as well, switch on "Apply the vendor hardening" (Advanced).'))
-    }
-    $side += New-PASUIPanel -Content @(
-        $facts,
-        $install,
-        (New-PASUIText 'The installation runs in its own process. You can close this window and open it again later.' 'Hint' -Margin '0,8,0,0')
-    )
     # The notes of the plan check (Warnings) are not shown: the window shows only what must be corrected
     # (Issues) and what failed. Test-PASLabConfiguration still returns them for the prompt.
-    if ($S.Advanced) {
-        $side += New-PASUIPanel 'The same from PowerShell' @(
-            (New-PASUIText 'Everything this window does can be done from the prompt. The lab file holds the choices, never a password.' 'Hint'),
-            (New-PASUIPre (Get-PASUICommandText $S))
-        )
-    }
-    Add-PASUIChild $Page @((New-PASUIColumns @($plan, (New-PASUIStack $side)) @('*', '340') -Scroll))
+    $side = New-PASUIPanel 'This lab' @(
+        $facts,
+        (New-PASUIText 'The installation runs in its own process and needs no attention. You can close this window and open it again later.' 'Hint' -Margin '0,8,0,0'),
+        (New-PASUIMore 'commands' 'The same from PowerShell' @(
+                (New-PASUIText 'Everything this window does can be done from the prompt. The lab file holds the choices, never a password.' 'Hint'),
+                (New-PASUIPre (Get-PASUICommandText $S))
+            ))
+    )
+    $ready = New-PASUIBox 'ok' 'The servers are ready. Nothing has been changed on them yet.' "$Passed checks passed. Look at what will be installed, then press Install the lab. Changing an entry below checks the servers again first."
+    return @($ready, (New-PASUIColumns @($plan, $side) @('*', '340')))
 }
 
 # ------------------------------------------------------------------ the page of one installation
@@ -1420,7 +1503,7 @@ function Add-PASUIRunPage {
     # next to the activity log. In a wide window the log is always open and fills the height.
     Set-PASUIPageFill
     $wide = Test-PASUIWide
-    if ($S.Advanced -or $wide) {
+    if ($wide) {
         $S.LogOpen = $true
     }
     $last = New-PASUIText '' 'Hint'
@@ -1485,18 +1568,22 @@ function Show-PASUIRunStatus {
     $count = New-PASUIText $line -Brush 'TextSoft' -Margin '12,0,0,0'
     $count.TextWrapping = 'NoWrap'
     $count.VerticalAlignment = 'Center'
-    $lead = ''
-    if (Test-PASUIRunActive $status) {
-        $lead = 'Running on its own: you can close this window and open it again later.'
-    }
-    Set-PASUIHead ([string]$run.Name) $lead -Extra @($pill, $meter, $count)
+    Set-PASUIHead ([string]$run.Name) -Extra @($pill, $meter, $count)
     $content = @()
 
     if (Test-PASUIRunActive $status) {
-        # The header says that it runs on its own; nothing to do here.
+        # The status bar says that it runs on its own; nothing to do here.
     } elseif ($status -eq 'Succeeded') {
-        $health = New-PASUIButton 'act-health' 'Check the lab' 'Primary' -Margin '0,12,0,0'
-        $health.HorizontalAlignment = 'Left'
+        # What to do with a finished lab: check it, then open its web portal (when the window knows where
+        # PVWA is: Get-PASUIPvwaUrl).
+        $next = @((New-PASUIButton 'act-health' 'Check the lab' 'Primary' -Margin '0,0,10,0'))
+        $portal = Get-PASUIPvwaUrl $run $S.RunPlan
+        if ($portal) {
+            $open = New-PASUIButton 'act-open-pvwa' 'Open PVWA' 'Btn' -Margin '0,0,10,0'
+            $open.ToolTip = $portal + ' (opens in your browser; sign in as the Vault user Administrator)'
+            $next += $open
+        }
+        $health = New-PASUIRow $next -Margin '0,12,0,0'
         $leftOut = @(Get-PASUIRunLeftOut $run)
         if ($leftOut.Count) {
             $why = 'They failed and were left out: they are not installed and not connected to the Vault.'
@@ -1655,7 +1742,8 @@ function Show-PASUIRunComponents {
 }
 
 function Show-PASUIRunLog {
-    # The newest 200 events, newest first, when the log is open; next to its title always the newest event.
+    # The activity of the installation when the log is open: one line per step with how it ended and how
+    # long it took (Get-PASUIActivityRows), newest first; next to its title always the newest event.
     $events = @($S.Run.Events)
     $text = ''
     if ($events.Count) {
@@ -1673,39 +1761,25 @@ function Show-PASUIRunLog {
         Set-PASUIRegion 'RunLog'
         return
     }
-    $shown = @($events | Select-Object -Last 200)
-    [array]::Reverse($shown)
-    $rows = @($shown | ForEach-Object {
-            [pscustomobject]@{
-                Kind = (Get-PASUIEventKind $_)
-                Time = (Format-PASUITime ([string]$_.TimestampUtc))
-                Component = [string]$_.Component
-                Step = (Get-PASUIStageText ([string]$_.Stage))
-                Message = [string]$_.Message
-            }
-        })
-    $list = New-PASUIList 'LogRow' $rows
+    $list = New-PASUIList 'LogRow' @(Get-PASUIActivityRows $events)
     $list.Margin = '0,8,0,2'
     Set-PASUIRegion 'RunLog' @($list)
 }
 
 function Show-PASUIRunAdvanced {
-    # The PowerShell commands for this installation, and Stop. Only in the advanced view.
-    if (-not $S.Advanced) {
-        Set-PASUIRegion 'RunAdvanced'
-        return
-    }
+    # Under the servers: Stop while the installation runs, and behind a button the PowerShell commands for it.
     $id = [string]$S.Run.RunId
     $content = @(
         (New-PASUIText 'Follow, continue or stop this installation from a PowerShell prompt on this computer. It keeps running when the window is closed.' 'Hint' -Margin '0,0,0,6'),
         (New-PASUIPre ("Get-PASRun -RunId $id`nGet-PASRunEvent -RunId $id -Failed`nResume-PASRun -RunId $id`nStop-PASRun -RunId $id`nExport-PASDiagnostics -RunId $id -Path .\logs.zip"))
     )
+    $parts = @((New-PASUIMore 'run' 'This installation from PowerShell' $content))
     if (Test-PASUIRunActive ([string]$S.Run.Status)) {
-        $stop = New-PASUIButton 'act-stop' 'Stop the installation' 'Danger' -Margin '0,12,0,0'
+        $stop = New-PASUIButton 'act-stop' 'Stop the installation' 'Danger' -Margin '0,0,0,10'
         $stop.HorizontalAlignment = 'Left'
-        $content += $stop
+        $parts += $stop
     }
-    Set-PASUIRegion 'RunAdvanced' @((New-PASUICard 'This installation from PowerShell' $content))
+    Set-PASUIRegion 'RunAdvanced' $parts
 }
 
 function New-PASUIHealthCard {

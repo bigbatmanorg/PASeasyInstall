@@ -126,6 +126,45 @@ not elevated: 713 passed, 92 failed; the same suite on the unchanged commit abd5
 696 passed, 92 failed, the same 92 tests (they need elevation, see above). The 17 added tests pass. The
 elevated suite was not run. `Tools/Check-DocLinks.py`: 0 problems after the command pages were regenerated.
 
+## The window in three steps (2026-12-14, simulated installer only, no lab run)
+
+The window was reordered: Lab, Media, Servers and install. The Media step lists what the chosen lab needs, the
+Servers step takes one account for all servers of a kind, the review page is merged into the Servers step (the
+summary and **Install the lab** appear on it when the server check passed), and the Advanced switch is replaced
+by a "More options" line on the page it belongs to. The lab was down, so nothing here ran against a server.
+
+| Checked | How |
+|---|---|
+| The walk through all three steps to a finished and checked lab, with a new domain and the accounts dialog | `UIDesktop.Tests.ps1` (the window walks itself with the Mock backend) |
+| Model and screens of the new flow: what a lab needs from the media, shared accounts, ready-to-install and its invalidation, activity lines with durations, the PVWA address, More options | `UIDesktop.Tests.ps1`: 105 passed with `UIMockLanes.Tests.ps1`, 0 failed |
+| Ten Mock walks, each `Passed = True`: default lab, with hardening, failed step and retry, two PVWA and two PSMP (one account per kind), new domain, window 520 x 380, a server that does not answer, stopped by the user, accounts forgotten, stop before installing | `Invoke-PASUIDevSelfTest`, screens read |
+| Three more Mock walks for the documentation pictures (normal path, failed step, a failed PSMP left out) | the same, `hideBadge`, media under a neutral drive letter |
+
+Found by the walks and fixed: the domain controller of a new domain did not get the password typed for all
+Windows servers (the server check asked for it again); the suite's own walk now has a new domain.
+
+An independent review of the change (read-only, another agent) found, and these are fixed with a test each: a
+server check that was still running when the user left the step could make an older plan installable (its
+result is now thrown away, and a media scan that ends late clears the check too; covered by a step of the walk);
+after opening a lab file the account for all servers had no effect, because every server carried its own
+(`Set-PASUISharedFromSlots`); a step that ended Unknown stayed "running" in the activity list, and a skipped
+step had two lines. Found by the review, older than this change and not fixed: opening a lab file does not
+restore the domain choice or the domain controller's line (`Set-PASUILabFromFile`); **Save the lab file...**
+pressed while a check lays out its plan can make that check fail; the handler for the removed field
+`f-controller` in `App.ps1` is dead code.
+
+Checks on this source: `Tools/Check-Source.ps1` PASS (228 files, 36 analyzer warnings, as before). Pester, whole
+suite, not elevated: 720 passed, 92 failed, the same 92 tests in the same nine files as before (they need
+elevation; none is a test of the window). `Tools/Check-DocLinks.py`: 0 problems. The site was not built.
+
+Not verified for this change: the Live backend and real servers, a lab with a new Vault past the Media step
+(the simulated installer's media has no Vault response template, so its plan check stops there, as before), the
+elevated suite, other display scaling than 150 %, Windows Server as the controller. The pictures in
+`site-src/assets/window/` are from Mock walks and show a lab on an existing Vault; take the normal path again
+with the Live backend when the lab is up. Known gap: the Media step cannot see the extra files a new Vault needs
+(response templates, VC++ 2013 from the "Vault Ansible Role" ZIP); a missing one is reported by the plan check
+on the Servers step, after the passwords were typed.
+
 ## Known limitations found
 
 - A killed controller does not stop its `scp.exe` child: the orphan finishes its copy (run 5a508807). The

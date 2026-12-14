@@ -4,39 +4,38 @@
 Start-PASeasyInstall
 ```
 
-One window builds a lab in four steps and then shows the installation while it runs. It is part of the
+One window builds a lab in three steps and then shows the installation while it runs. It is part of the
 PASeasyInstall module and is drawn with WPF, which is part of Windows, so there is nothing else to install. The
 window only calls the [commands](../commands/index.md) of the module: everything it does can also be done from
-the prompt, and with **Advanced** on the Install step shows you how.
+the prompt, and **The same from PowerShell** on the last step shows you how.
 
 | Page | What you do there |
 |---|---|
 | [Start page](#start-page) | Start a new lab, open a saved lab file, open an installation |
-| [1. Media](media.md) | Say where your CyberArk download, license and keys lie |
-| [2. Lab](lab.md) | Choose the Vault and how many of each component |
-| [3. Servers](servers.md) | Name the servers, enter accounts and passwords, have them checked |
-| [4. Install](review.md) | Read the plan and press **Install the lab** |
+| [1. Lab](lab.md) | Name the lab, choose the Vault and how many of each component |
+| [2. Media](media.md) | Say where your CyberArk download, license and keys lie |
+| [3. Servers and install](servers.md) | Enter the servers and passwords, have them checked, read what will be installed and press **Install the lab** |
 | [The installation page](run.md) | Follow the installation, continue it when it stopped, check the lab |
 
 The navigation on the left shows where you are. **Installations** opens the start page; below it are the
-installation you have open and the four steps of the lab, each with a short summary (*12 of 12 parts found*,
-*Vault with DR, 6 components*, ...). Finished steps have a check mark and can be pressed to go back to them.
-At its foot are **New lab**, **Open a lab file...**, **Save the lab file...** and the **Advanced** switch. Every
-page has its title, **Back** and **Next** at the top; the line at the bottom of the window says what the next
-press does or what the window is busy with. In a narrow window the navigation shows only its icons; the button
-at its top shows the names again.
+installation you have open or the three steps of the lab, each with a short summary (*New Vault, 4 components*,
+*5 of 5 needed parts found*, *4 servers, ready to install*). Finished steps have a check mark and can be pressed
+to go back to them. At its foot are **New lab**, **Open a lab file...** and **Save the lab file...**. Every page
+has its title, **Back** and the button that goes on at the top right; the line at the bottom of the window says
+what the next press does or what the window is busy with. In a narrow window the navigation shows only its
+icons; the button at its top shows the names again.
 
-Nothing is changed on any server before you press **Install the lab** on step 4 and confirm.
+Nothing is changed on any server before you press **Install the lab** on step 3 and confirm.
 
 ## Start page
 
 ![The start page: the buttons to start or open a lab, and the list of installations](../assets/window/01-start.png)
 
 - **Start a new lab** begins with step 1.
-- **Open a saved lab file** reads a lab file (JSON) saved on the Servers or Install step or written by
-  `Export-PASLabConfiguration`. Its name, Vault choice, components, addresses and server names are filled in,
-  and the window opens the Media step: media and passwords are entered again, because a lab file never
-  contains them. `Start-PASeasyInstall -Config <file>` does the same when the window opens.
+- **Open a saved lab file** reads a lab file (JSON) saved with **Save the lab file...** or written by
+  `Export-PASLabConfiguration`. Its name, Vault choice, components, addresses and server names are filled in.
+  Media and passwords are entered again, because a lab file never contains them.
+  `Start-PASeasyInstall -Config <file>` does the same when the window opens.
 - **Your installations** lists the installations started from this computer, newest first, with the time they
   started and their state (*Installing*, *Finished*, *Stopped with an error*, *Stopped by you*, ...). **Open**
   shows the page of that installation.
@@ -45,17 +44,20 @@ Nothing is changed on any server before you press **Install the lab** on step 4 
 
 **Installations** in the navigation brings you back to this page from anywhere.
 
-## The Advanced switch
+## More options
 
-The switch **Advanced** at the foot of the navigation shows what most labs never need. It appears only on pages where it
-changes something:
+What most labs never need is not on the page until you ask for it. Each page has it behind one line of its own:
 
-| Page | Advanced adds |
-|---|---|
-| Lab | *Use existing Vault (advanced)*, the Active Directory choices, and up to four of each component instead of two |
-| Servers | Every single result of the server check, the address of this computer, "Who installs", the hardening switch, the PTA time zone |
-| Install | The same lab as PowerShell commands |
-| Installation page | The PowerShell commands for this installation, the activity log opened, and **Stop the installation** |
+| Page | Line | What it holds |
+|---|---|---|
+| Lab | **More options: Active Directory, hardening** | A new domain or a domain you already have; *Apply the vendor hardening* |
+| Servers and install | **More options: who installs** | The name and company the CyberArk installers record; the time zone of the Vault for PTA |
+| Servers and install | **Every check (...)** | Every single result of the server check |
+| Servers and install | **The same from PowerShell** | The lab as PowerShell commands |
+| Installation page | **This installation from PowerShell** | The commands to follow, continue or stop this installation |
+
+A part that holds a choice you made (a domain, hardening, a name) is open by itself, so a choice is never out
+of sight.
 
 ## An installation runs on its own
 
@@ -85,6 +87,8 @@ happens:
 ## What was tested
 
 The window has a self-test that presses its own buttons and saves every screen (see `Desktop/SelfTest.ps1` in
-the repository). It was run with the simulated installer and with real servers. The folder and file pickers
-are not part of the scripted walks. If something looks wrong, please
+the repository). The pictures on these pages come from such walks with the simulated installer, so they show a
+lab that adds components to a Vault that exists; the three steps in their present form were not yet run against
+real servers (see `Docs/VALIDATION-3.0.md` in the repository). The folder and file pickers are not part of the
+scripted walks. If something looks wrong, please
 [report it](https://github.com/bigbatmanorg/PASeasyInstall/issues).
