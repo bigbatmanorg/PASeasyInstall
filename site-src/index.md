@@ -17,6 +17,14 @@ What changed in each version: [Release notes](release-notes.md)
 
 ![A lab being installed: every server works at the same time, and the steps that need the Vault wait for their turn](assets/window/00-installing.png)
 
+!!! danger "Under refactoring: 3.0.0-preview1, bugs expected"
+    The code is being reworked for version 3.0 (lab-first defaults, optional vendor hardening, standard WinRM, a
+    new three-step window). This preview has **not been fully qualified** and **bugs are expected**. Known open
+    issue: hardening a new Vault (`-Hardening`) loses the WinRM connection to it after the vendor hardening.
+    For a stable version install **2.0.19** (`Install-Module PASeasyInstall -RequiredVersion 2.0.19`); to try the
+    preview, `Install-Module PASeasyInstall -AllowPrerelease`. Some pages still describe 2.0 behaviour.
+    See the [release notes](release-notes.md).
+
 !!! warning "Made for labs"
     Training, demos, proofs of concept, testing upgrades and integrations. Production use is at your own risk.
     PASeasyInstall is a community project. It is **not affiliated with, endorsed by or supported by CyberArk**.

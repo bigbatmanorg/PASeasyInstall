@@ -1,5 +1,23 @@
 # Release notes
 
+## 3.0.0-preview1 (prerelease)
+
+!!! danger "Under refactoring: bugs are expected"
+    3.0.0-preview1 is a prerelease of code that is being refactored. It has not been fully qualified in a lab and
+    some documentation pages still describe 2.0 behaviour. Use it only in disposable labs. For a stable version
+    install 2.0.19: `Install-Module PASeasyInstall -RequiredVersion 2.0.19`.
+
+- **Install the preview:** `Install-Module PASeasyInstall -AllowPrerelease`. Without `-AllowPrerelease`,
+  `Install-Module` keeps installing 2.0.19.
+- **Lab-first defaults.** Vendor hardening is off unless you ask for it (`-Hardening`); standard WinRM; no static
+  controller IP is required.
+- **The window has three steps:** Lab, Media, Servers and install.
+- Bounded status polling and live output of the Windows workers.
+- **Known open issue:** hardening a new Vault (`-Hardening`) loses the WinRM connection to it after the vendor
+  hardening. Not fixed in 3.0 for now; install the Vault without `-Hardening`.
+- Report problems as [GitHub issues](https://github.com/bigbatmanorg/PASeasyInstall/issues) with the ZIP from
+  `Export-PASDiagnostics`.
+
 ## 2.0.19
 
 - **PASeasyInstall no longer generates Vault keys.** PAKeyGen support is removed: no PA Key Gen package is looked

@@ -1,8 +1,18 @@
-# PASeasyInstall 3.0 preview1 — lab-first candidate
-
-**Qualification required.** This is a modified source checkout, not a verified release. Start with `HANDOFF.md` and `Docs/ARCHITECTURE-3.0.md`. Extract on a Windows PowerShell 5.1 controller and run `Start-PASeasyInstall.cmd` (or `./Start-PASeasyInstall.ps1`); use `-Backend Mock` to inspect the desktop without contacting servers. Vendor hardening is off by default. Workstation IP is not required. Use only in an isolated lab with authenticated management. The following original documentation is retained for vendor and CLI context; where it describes mandatory hardening or legacy security policy, the new architecture document takes precedence.
-
 # PASeasyInstall
+
+> [!CAUTION]
+> **Under refactoring: 3.0.0-preview1.** The code is being reworked for version 3.0 (lab-first defaults, optional
+> vendor hardening, standard WinRM, a new three-step window). This preview has **not been fully qualified** and
+> **bugs are expected**. Known open issue: hardening a new Vault (`-Hardening`) loses the WinRM connection to it
+> after the vendor hardening ([details](Docs/OPEN-VAULT-HARDENING.md)).
+>
+> - For a stable version use **2.0.19**: `Install-Module PASeasyInstall -RequiredVersion 2.0.19`
+> - To try the preview: `Install-Module PASeasyInstall -AllowPrerelease` (Windows PowerShell 5.1, disposable labs only)
+> - Report problems as [GitHub issues](https://github.com/bigbatmanorg/PASeasyInstall/issues), with the output of
+>   `Export-PASDiagnostics` (it contains no passwords).
+>
+> Contributors: start with `HANDOFF.md` and `Docs/ARCHITECTURE-3.0.md`. Where the documentation below describes
+> mandatory hardening or older security policy, the architecture document takes precedence.
 
 **Builds a CyberArk PAM self-hosted lab on servers you provide, from one Windows computer.** You point it at your
 CyberArk installer media, enter the servers and press **Install**. It installs, registers, hardens and checks a
